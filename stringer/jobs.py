@@ -1,27 +1,28 @@
 import re
 import secrets
 import sqlite3
-from datetime import datetime, timezone
+from datetime import timezone
 from typing import Any
+from unicodedata import normalize
 
-from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, url_for
 
 from werkzeug.wrappers import Response as WerkzeugResponse
 
 from . import private, read_submission_key
-from .db import db, write
+from .db import JOB_DETAILS, db, write
 from .email import deliver, owner_url
 from .finances import decimal_euros, parse_cents, string_prices
 from .qr import qr_svg
+from .reporting import reporting_period
 
 jobs = Blueprint("jobs", __name__)
 STATUS = {"received": "Received", "ready": "Ready for pickup", "returned": "Returned"}
 KIDS_PRICE_CENTS = 1500
-JOB_DETAILS = """
-    SELECT jobs.*, strings.name AS string_name,
-           COALESCE(jobs.override_cents, jobs.suggested_cents) AS charge_cents
-    FROM jobs LEFT JOIN strings ON strings.id = jobs.string_id
-"""
+
+
+def utc_now() -> str:
+    return current_app.config["NOW"]().astimezone(timezone.utc).isoformat()
 
 
 @jobs.get("/")
@@ -41,10 +42,29 @@ def queue() -> str:
 @jobs.get("/history")
 @private
 def history() -> str:
-    returned = db().execute(JOB_DETAILS + """
-        WHERE status = 'returned' ORDER BY returned_at DESC, jobs.id DESC
-    """).fetchall()
-    return render_template("history.html", returned=returned)
+    period = reporting_period()
+    completed = db().execute(JOB_DETAILS + """
+        WHERE status IN ('ready', 'returned')
+          AND (:start IS NULL OR COALESCE(ready_at, returned_at) >= :start)
+          AND (:end IS NULL OR COALESCE(ready_at, returned_at) < :end)
+        ORDER BY COALESCE(ready_at, returned_at) DESC, jobs.id DESC
+    """, period.bounds(timestamps=True)).fetchall()
+    counts: dict[tuple[str, str], int] = {}
+    names: dict[tuple[str, str], str] = {}
+    for job in completed:
+        first, last = job["first_name"], job["last_name"]
+        key = (owner_name_key(first), owner_name_key(last))
+        names.setdefault(key, f"{first} {last}")
+        counts[key] = counts.get(key, 0) + 1
+    ordered = sorted(counts, key=lambda key: (-counts[key], key))
+    owners = [(names[key], counts[key]) for key in ordered]
+    return render_template(
+        "history.html", completed=completed, owners=owners, period=period.key, statuses=STATUS,
+    )
+
+
+def owner_name_key(name: str) -> str:
+    return normalize("NFC", " ".join(name.split())).casefold()
 
 
 def get_job(number: int) -> sqlite3.Row:
@@ -131,7 +151,7 @@ def save_job(number: int | None) -> int:
             INSERT INTO jobs (first_name, last_name, tension, priority, child, string_id,
                 suggested_cents, override_cents, submission_key, owner_token, received_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (*details, submission, secrets.token_urlsafe(24), datetime.now(timezone.utc).isoformat()))
+        """, (*details, submission, secrets.token_urlsafe(24), utc_now()))
         assert cursor.lastrowid is not None
         return cursor.lastrowid
 
@@ -146,6 +166,27 @@ def detail(number: int) -> str:
         owner_url=owner_url(job["owner_token"]),
         notification=notification["state"] if notification else None,
     )
+
+
+@jobs.post("/jobs/<int:number>/charge")
+@private
+def record_missing_charge(number: int) -> WerkzeugResponse:
+    get_job(number)
+    try:
+        charge = parse_cents(request.form.get("charge", ""))
+    except ValueError as invalid:
+        flash(str(invalid))
+    else:
+        with write() as connection:
+            changed = connection.execute("""
+                UPDATE jobs SET override_cents = ?
+                WHERE id = ? AND status = 'returned'
+                  AND suggested_cents IS NULL AND override_cents IS NULL
+            """, (charge, number)).rowcount
+        if not changed:
+            abort(409, description="Only returned jobs with a missing charge can use this form.")
+        flash("Charge recorded.")
+    return redirect(url_for(".detail", number=number), code=303)
 
 
 @jobs.get("/jobs/<int:number>/qr")
@@ -165,7 +206,7 @@ def mark_ready(number: int) -> WerkzeugResponse:
         changed = connection.execute("""
             UPDATE jobs SET status = 'ready', ready_at = ?
             WHERE id = ? AND status = 'received'
-        """, (datetime.now(timezone.utc).isoformat(), number)).rowcount
+        """, (utc_now(), number)).rowcount
         if changed:
             connection.execute("""
                 UPDATE pickup_notifications SET state = 'queued'
@@ -184,7 +225,7 @@ def mark_returned(number: int) -> WerkzeugResponse:
     with write() as connection:
         changed = connection.execute("""
             UPDATE jobs SET status = 'returned', returned_at = ? WHERE id = ? AND status = 'ready'
-        """, (datetime.now(timezone.utc).isoformat(), number)).rowcount
+        """, (utc_now(), number)).rowcount
         if changed:
             connection.execute("UPDATE pickup_notifications SET email = NULL WHERE job_id = ?", (number,))
     return redirect(url_for(".detail", number=number), code=303)

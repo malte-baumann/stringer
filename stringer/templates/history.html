@@ -1,9 +1,28 @@
 {% extends 'base.html' %}
 {% from '_job_list.html' import job_list %}
+{% from '_period_tabs.html' import period_tabs %}
 {% block title %}History · Stringer{% endblock %}
 {% block content %}
-<h1>Returned rackets</h1>
-<section class="panel queue-section">
-  {{ job_list(returned, 'No rackets returned yet.') }}
-</section>
+<div class="page-heading report-heading">
+  <h1>Stringing history</h1>
+  {{ period_tabs('jobs.history', period, 'Stringing period') }}
+</div>
+<div class="two-column">
+  <section class="panel queue-section" aria-labelledby="completed-title">
+    <h2 id="completed-title">Rackets strung <span class="count">{{ completed | length }}</span></h2>
+    {{ job_list(completed, 'No rackets were strung in this period.', statuses) }}
+  </section>
+  <section class="panel stack owner-report" aria-labelledby="owners-title">
+    <h2 id="owners-title">Rackets by owner</h2>
+    {% if owners %}
+    <ul class="purchase-list report-list">
+      {% for name, count in owners %}
+      <li><span>{{ name }}</span><strong>{{ count }} {{ 'racket' if count == 1 else 'rackets' }}</strong></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">Owner totals appear when you mark a racket ready.</p>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

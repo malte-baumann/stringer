@@ -1,4 +1,4 @@
-{% macro job_list(jobs, empty) -%}
+{% macro job_list(jobs, empty, statuses=none) -%}
   {% if jobs %}
   <ul class="job-list">
     {% for job in jobs %}
@@ -7,6 +7,13 @@
         <span class="tag">Tag #{{ job.id }}</span>
         <span class="job-owner"><strong>{{ job.first_name }} {{ job.last_name }}</strong>
           <span>{{ job.string_name or 'String open' }} · {{ job.tension or 'Tension open' }}</span>
+          {% if statuses %}
+          {% set completed_at = job.ready_at or job.returned_at %}
+          <span>
+            {% if completed_at %}<time datetime="{{ completed_at }}">{{ completed_at | local_time }}</time> · {% endif %}
+            {{ statuses[job.status] }} · {{ 'Charge missing' if job.charge_cents is none else job.charge_cents | euro }}
+          </span>
+          {% endif %}
         </span>
         {% if job.priority and job.status == 'received' %}<span class="badge priority">Priority</span>{% endif %}
         <span class="chevron" aria-hidden="true">›</span>

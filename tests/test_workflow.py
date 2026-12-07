@@ -238,3 +238,86 @@ class StringingWorkflowTest(unittest.TestCase):
         replay = self.submit(self.browser, purchase, "/purchases", spending)
         self.assertIn("€24.50", replay.get_data(as_text=True))
         self.assertNotIn("€49.00", replay.get_data(as_text=True))
+
+    def test_stringing_history_counts_completed_rackets_per_owner(self):
+        from datetime import datetime, timezone
+
+        now = datetime(2026, 11, 30, 21, tzinfo=timezone.utc)
+        self.app.config["NOW"] = lambda: now
+        self.sign_in()
+        first = self.add_job("Éva", "Meyer", tension="11 kg", charge="18.50")
+        self.submit(self.browser, first, "/jobs/1/ready")
+        self.submit(self.browser, first, "/jobs/1/return")
+
+        now = datetime(2026, 11, 30, 23, 30, tzinfo=timezone.utc)
+        second = self.add_job("éva", "meyer")
+        third = self.add_job("Éva", "Schmidt", child="1")
+        self.add_job("Ongoing", "Job")
+        self.submit(self.browser, second, "/jobs/2/ready")
+        self.submit(self.browser, third, "/jobs/3/ready")
+
+        self.browser = create_app(dict(self.app.config)).test_client()
+        self.sign_in()
+        history = self.browser.get("/history").get_data(as_text=True)
+        self.assertRegex(history, r"(?i)éva meyer</span>\s*<strong>2 rackets")
+        self.assertRegex(history, r"Éva Schmidt</span>\s*<strong>1 racket")
+        self.assertIn("Tag #1", history)
+        self.assertIn("Tag #2", history)
+        self.assertIn("11 kg", history)
+        self.assertIn("€18.50", history)
+        self.assertNotIn("Ongoing Job", history)
+
+        month = self.browser.get("/history?period=month").get_data(as_text=True)
+        self.assertNotIn("Tag #1", month)
+        self.assertIn("Tag #2", month)
+        self.assertIn("Tag #3", month)
+        self.assertRegex(month, r"(?i)éva meyer</span>\s*<strong>1 racket")
+
+    def test_income_uses_recorded_charges_and_pickup_dates(self):
+        from datetime import datetime, timezone
+
+        now = datetime(2025, 12, 31, 21, tzinfo=timezone.utc)
+        self.app.config["NOW"] = lambda: now
+        self.sign_in()
+        self.set_price("String A", "17.55")
+        first = self.add_job(string_id="1")
+        self.submit(self.browser, first, "/jobs/1/ready")
+        self.submit(self.browser, first, "/jobs/1/return")
+
+        second = self.add_job("Sam", "Meyer", charge="12.25")
+        self.submit(self.browser, second, "/jobs/2/ready")
+        now = datetime(2025, 12, 31, 23, 30, tzinfo=timezone.utc)
+        self.submit(self.browser, second, "/jobs/2/return")
+        self.submit(self.browser, second, "/jobs/2/return")
+        self.set_price("String A", "30.00", 1)
+
+        waiting = self.add_job("Waiting", "Owner", child="1")
+        self.submit(self.browser, waiting, "/jobs/3/ready")
+        unpriced = self.add_job("Unpriced", "Owner")
+        self.submit(self.browser, unpriced, "/jobs/4/ready")
+        self.submit(self.browser, unpriced, "/jobs/4/return")
+        self.submit(self.browser, self.browser.get("/purchases"), "/purchases", {
+            "date": "2026-01-01", "amount": "16.00",
+        })
+
+        all_time = self.browser.get("/purchases").get_data(as_text=True)
+        self.assertIn("€29.80", all_time)
+        self.assertIn("€17.55", all_time)
+        self.assertNotIn("Waiting Owner", all_time)
+        self.assertIn("Unpriced Owner", all_time)
+        self.assertIn("Charge missing", all_time)
+        for period in ("month", "year"):
+            report = self.browser.get(f"/purchases?period={period}").get_data(as_text=True)
+            self.assertIn("€12.25", report)
+            self.assertIn("€16.00", report)
+            self.assertIn("-€3.75", report)
+            self.assertNotIn("€17.55", report)
+
+        detail = self.browser.get("/jobs/4")
+        self.submit(self.browser, detail, "/jobs/4/charge", {"charge": "5.00"})
+        updated = self.browser.get("/purchases?period=month").get_data(as_text=True)
+        self.assertIn("€17.25", updated)
+        self.assertNotIn("Charge missing", updated)
+        self.assertEqual(self.submit(
+            self.browser, detail, "/jobs/4/charge", {"charge": "9.50"}
+        ).status_code, 409)

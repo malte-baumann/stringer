@@ -22,6 +22,12 @@
     <button class="button" type="submit">{{ 'Mark ready for pickup' if job.status == 'received' else 'Mark returned' }}</button>
   </form>
   <a class="button secondary" href="{{ url_for('jobs.new', number=job.id) }}">Edit job</a></div>
+  {% elif job.charge_cents is none %}
+  <form method="post" class="stack" action="{{ url_for('jobs.record_missing_charge', number=job.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Amount charged (€)<input name="charge" inputmode="decimal" maxlength="10" required></label>
+    <button class="button secondary" type="submit">Record missing charge</button>
+  </form>
   {% endif %}
 </section>
 {% if job.status != 'returned' %}

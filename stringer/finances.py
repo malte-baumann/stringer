@@ -1,13 +1,13 @@
 import re
 import sqlite3
 from datetime import date
-from zoneinfo import ZoneInfo
 from typing import Any
 
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
 from . import private, read_submission_key
-from .db import db, write
+from .db import JOB_DETAILS, db, write
+from .reporting import reporting_period
 
 finance = Blueprint("finance", __name__)
 
@@ -23,7 +23,8 @@ def parse_cents(value: str) -> int:
 def euro(cents: int | None) -> str:
     if cents is None:
         return "Open"
-    return f"€{decimal_euros(cents)}"
+    sign = "-" if cents < 0 else ""
+    return f"{sign}€{decimal_euros(abs(cents))}"
 
 
 def decimal_euros(cents: int | None) -> str:
@@ -71,10 +72,7 @@ def prices(number: int | None = None) -> Any:
 @finance.route("/purchases", methods=["GET", "POST"])
 @private
 def purchases() -> Any:
-    today = current_app.config["NOW"]().astimezone(ZoneInfo(current_app.config["TIMEZONE"])).date()
-    period = request.args.get("period", "all")
-    if period not in {"all", "year", "month"}:
-        abort(404)
+    period = reporting_period()
     error = None
     if request.method == "POST":
         try:
@@ -103,13 +101,21 @@ def purchases() -> Any:
                 error = str(invalid)
             else:
                 flash("Purchase saved.")
-                return redirect(url_for(".purchases", period=period if period != "all" else None), code=303)
-    prefix = {"all": "", "year": f"{today.year:04d}-", "month": f"{today:%Y-%m}-"}[period]
+                return redirect(url_for(".purchases", period=period.key if period.key != "all" else None), code=303)
     records = db().execute("""
-        SELECT * FROM purchases WHERE purchased_on LIKE ?
+        SELECT * FROM purchases
+        WHERE (:start IS NULL OR purchased_on >= :start) AND (:end IS NULL OR purchased_on < :end)
         ORDER BY purchased_on DESC, id DESC
-    """, (prefix + "%",)).fetchall()
+    """, period.bounds()).fetchall()
+    returned = db().execute(JOB_DETAILS + """
+        WHERE status = 'returned'
+          AND (:start IS NULL OR returned_at >= :start) AND (:end IS NULL OR returned_at < :end)
+        ORDER BY returned_at DESC, jobs.id DESC
+    """, period.bounds(timestamps=True)).fetchall()
+    spending = sum(purchase["amount_cents"] for purchase in records)
+    income = sum(job["charge_cents"] for job in returned if job["charge_cents"] is not None)
     return render_template(
-        "purchases.html", purchases=records, total=sum(purchase["amount_cents"] for purchase in records),
-        period=period, today=today.isoformat(), error=error, values=request.form,
+        "purchases.html", purchases=records, returned=returned, spending=spending,
+        income=income, balance=income - spending, period=period.key,
+        today=period.today.isoformat(), error=error, values=request.form,
     ), 400 if error else 200

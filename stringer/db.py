@@ -5,6 +5,12 @@ from pathlib import Path
 
 from flask import current_app, g
 
+JOB_DETAILS = """
+    SELECT jobs.*, strings.name AS string_name,
+           COALESCE(jobs.override_cents, jobs.suggested_cents) AS charge_cents
+    FROM jobs LEFT JOIN strings ON strings.id = jobs.string_id
+"""
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS purchases (
     id INTEGER PRIMARY KEY,
