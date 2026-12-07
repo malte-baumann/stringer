@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.railpack.com",
+  "provider": "python",
+  "packages": {
+    "python": "3.12"
+  },
+  "deploy": {
+    "aptPackages": ["...", "curl", "libqrencode4", "tzdata"],
+    "startCommand": "gunicorn --bind 0.0.0.0:8000 --threads 4 'stringer:create_app()'"
+  }
+}
