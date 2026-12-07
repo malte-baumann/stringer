@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% block title %}Purchases · Stringer{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>String purchases</h1></div>
+<div class="two-column">
+  <section class="panel stack">
+    <div class="spend-heading">
+      <div><h2>Total spending</h2><p class="spend-total">{{ total | euro }}</p></div>
+      <nav class="tabs" aria-label="Spending period">
+        {% for key, label in [('all', 'All time'), ('year', 'This year'), ('month', 'This month')] %}
+        <a href="{{ url_for('finance.purchases', period=key if key != 'all' else none) }}" {% if period == key %}aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+    </div>
+    {% if purchases %}
+    <ul class="purchase-list">
+      {% for purchase in purchases %}
+      <li><div><time datetime="{{ purchase.purchased_on }}">{{ purchase.purchased_on }}</time>{% if purchase.note %}<p>{{ purchase.note }}</p>{% endif %}</div>
+        <strong>{{ purchase.amount_cents | euro }}</strong></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">No purchases in this period.</p>
+    {% endif %}
+  </section>
+  <section class="panel stack">
+    <h2>Add a purchase</h2>
+    <form method="post" class="stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="submission_key" value="{{ submission_field() }}">
+      {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+      <label>Date<input type="date" name="date" value="{{ values.get('date', today) }}" required></label>
+      <label>Total paid (€)<input name="amount" inputmode="decimal" maxlength="10" value="{{ values.get('amount', '') }}" required></label>
+      <label>Note <span class="optional">(optional)</span><textarea name="note" rows="2" maxlength="250">{{ values.get('note', '') }}</textarea></label>
+      <button class="button" type="submit">Save purchase</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

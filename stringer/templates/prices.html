@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block title %}Prices · Stringer{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>String prices</h1></div>
+<div class="two-column">
+  <section class="panel stack">
+    <h2>Adult prices</h2>
+    {% if not prices %}<p class="empty">Add a string to set its adult price.</p>{% endif %}
+    {% for price in prices %}
+    <form class="price-row" method="post" action="{{ url_for('finance.prices', number=price.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if error and edited == price.id %}<p class="notice error wide" role="alert">{{ error }}</p>{% endif %}
+      <strong>{{ price.name }}</strong>
+      <label>Adult price (€)<input name="price" value="{{ values.get('price') if error and edited == price.id else price.adult_cents | decimal_euros }}" inputmode="decimal" maxlength="10" required></label>
+      <button class="button secondary" type="submit" aria-label="Save {{ price.name }}">Save</button>
+    </form>
+    {% endfor %}
+  </section>
+  <section class="panel stack">
+    <h2>Add a string</h2>
+    <p class="muted">The kids’ price defaults to €15.00 for any string.</p>
+    <form method="post" action="{{ url_for('finance.prices') }}" class="stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if error and edited is none %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+      <label>String name<input name="name" maxlength="80" value="{{ values.get('name', '') if edited is none else '' }}" required></label>
+      <label>Adult price (€)<input name="price" inputmode="decimal" maxlength="10" value="{{ values.get('price', '') if edited is none else '' }}" required></label>
+      <button class="button" type="submit">Add string</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

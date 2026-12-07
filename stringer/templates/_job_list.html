@@ -1,0 +1,18 @@
+{% macro job_list(jobs, empty) -%}
+  {% if jobs %}
+  <ul class="job-list">
+    {% for job in jobs %}
+    <li>
+      <a class="job-row" href="{{ url_for('jobs.detail', number=job.id) }}">
+        <span class="tag">Tag #{{ job.id }}</span>
+        <span class="job-owner"><strong>{{ job.first_name }} {{ job.last_name }}</strong>
+          <span>{{ job.string_name or 'String open' }} · {{ job.tension or 'Tension open' }}</span>
+        </span>
+        {% if job.priority and job.status == 'received' %}<span class="badge priority">Priority</span>{% endif %}
+        <span class="chevron" aria-hidden="true">›</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="empty">{{ empty }}</p>{% endif %}
+{%- endmacro %}

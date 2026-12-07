@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Stringer{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script defer src="{{ url_for('static', filename='app.js') }}"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      {% if public_page %}
+      <span class="brand"><span class="brand-mark" aria-hidden="true"></span>Stringer</span>
+      {% else %}
+      <a class="brand" href="{{ url_for('jobs.queue') }}"><span class="brand-mark" aria-hidden="true"></span>Stringer</a>
+      {% endif %}
+      {% if session.get('signed_in') and not public_page %}
+      <nav aria-label="Main navigation">
+        <a href="{{ url_for('jobs.queue') }}" {% if request.endpoint == 'jobs.queue' %}aria-current="page"{% endif %}>Queue</a>
+        <a href="{{ url_for('finance.purchases') }}" {% if request.endpoint == 'finance.purchases' %}aria-current="page"{% endif %}>Purchases</a>
+        <a href="{{ url_for('jobs.history') }}" {% if request.endpoint == 'jobs.history' %}aria-current="page"{% endif %}>History</a>
+        <a href="{{ url_for('finance.prices') }}" {% if request.endpoint == 'finance.prices' %}aria-current="page"{% endif %}>Prices</a>
+      </nav>
+      <form method="post" action="{{ url_for('sign_out') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="text-button" type="submit">Sign out</button>
+      </form>
+      {% endif %}
+    </div>
+  </header>
+  <main class="{% block layout %}{% endblock %}">
+    {% for message in get_flashed_messages() %}
+    <p class="notice" role="status">{{ message }}</p>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

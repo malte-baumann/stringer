@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block title %}Tag #{{ job.id }} · Stringer{% endblock %}
+{% block layout %}narrow{% endblock %}
+{% block content %}
+<a class="back" href="{{ url_for('jobs.history' if job.status == 'returned' else 'jobs.queue') }}">← {{ 'History' if job.status == 'returned' else 'Queue' }}</a>
+<div class="page-heading">
+  <div><p class="tag">Tag #{{ job.id }}</p><h1>{{ job.first_name }} {{ job.last_name }}</h1></div>
+  <span class="badge {{ job.status }}">{{ status }}</span>
+</div>
+<section class="panel stack">
+  <dl class="job-data">
+    <div><dt>String</dt><dd>{{ job.string_name or 'Open' }}</dd></div>
+    <div><dt>Tension</dt><dd>{{ job.tension or 'Open' }}</dd></div>
+    <div><dt>Charge</dt><dd>{{ job.charge_cents | euro }}</dd></div>
+    <div><dt>Received</dt><dd><time datetime="{{ job.received_at }}">{{ job.received_at | local_time }}</time></dd></div>
+    {% if job.ready_at %}<div><dt>Ready</dt><dd><time datetime="{{ job.ready_at }}">{{ job.ready_at | local_time }}</time></dd></div>{% endif %}
+    {% if job.returned_at %}<div><dt>Returned</dt><dd><time datetime="{{ job.returned_at }}">{{ job.returned_at | local_time }}</time></dd></div>{% endif %}
+  </dl>
+  {% if job.status != 'returned' %}
+  <div class="actions"><form method="post" action="{{ url_for('jobs.mark_ready' if job.status == 'received' else 'jobs.mark_returned', number=job.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="button" type="submit">{{ 'Mark ready for pickup' if job.status == 'received' else 'Mark returned' }}</button>
+  </form>
+  <a class="button secondary" href="{{ url_for('jobs.new', number=job.id) }}">Edit job</a></div>
+  {% endif %}
+</section>
+{% if job.status != 'returned' %}
+<section class="panel share stack">
+  <div>
+    <h2>Share racket status</h2>
+    <p>Let the owner scan the code, or copy their link.</p>
+  </div>
+  <img class="qr" src="{{ url_for('jobs.qr', number=job.id) }}" width="220" height="220" alt="QR code for the owner’s racket status">
+  <div class="actions">
+    <button class="button secondary" type="button" data-copy-link="{{ owner_url }}">Copy link</button>
+    <a class="quiet-link" href="{{ owner_url }}" target="_blank" rel="noopener">Open owner page</a>
+  </div>
+  <output data-copy-result aria-live="polite"></output>
+  {% if notification in ['subscribed', 'sent', 'failed', 'uncertain', 'sending', 'queued'] %}
+  <p class="muted">{{ {
+    'subscribed': 'Owner subscribed to pickup email.',
+    'sent': 'Pickup email sent.',
+    'failed': 'Pickup email could not be sent.',
+    'uncertain': 'Pickup email delivery is unconfirmed.',
+    'sending': 'Pickup email delivery is in progress.',
+    'queued': 'Pickup email queued.'
+  }[notification] }}</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

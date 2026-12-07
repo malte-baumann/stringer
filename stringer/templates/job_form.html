@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+{% block title %}{{ "Edit job" if original else "Receive a racket" }} · Stringer{% endblock %}
+{% block layout %}narrow{% endblock %}
+{% block content %}
+{% if original %}
+<a class="back" href="{{ url_for('jobs.detail', number=original.id) }}">← Tag #{{ original.id }}</a>
+<h1>Edit job</h1>
+{% else %}
+<a class="back" href="{{ url_for('jobs.queue') }}">← Queue</a>
+<h1>Receive a racket</h1>
+{% endif %}
+<form method="post" class="panel stack" data-price-form data-kids-price="{{ kids_price }}"
+  data-original-string="{{ original.string_id or '' if original else '' }}"
+  data-original-child="{{ original.child if original else '' }}"
+  data-original-price="{{ original.suggested_cents | decimal_euros if original else '' }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if not original %}<input type="hidden" name="submission_key" value="{{ submission_field() }}">{% endif %}
+  {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+  <div class="field-grid" data-owner-fields>
+    <label>First name<input name="first_name" value="{{ values.get('first_name', '') }}" maxlength="80" required autocomplete="off"></label>
+    <label>Last name<input name="last_name" value="{{ values.get('last_name', '') }}" maxlength="80" required autocomplete="off"></label>
+    <div class="suggestions" data-owner-list hidden>
+      {% for owner in owners %}
+      <button type="button" data-first="{{ owner.first_name }}" data-last="{{ owner.last_name }}" hidden>{{ owner.first_name }} {{ owner.last_name }}</button>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="field-grid">
+    <label>String <span class="optional">(optional)</span>
+      <select name="string_id">
+        <option value="">Choose later</option>
+        {% for price in prices %}
+        <option value="{{ price.id }}" data-price="{{ price.adult_cents | decimal_euros }}" {% if values.get('string_id') | int == price.id %}selected{% endif %}>{{ price.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Tension <span class="optional">(optional)</span><input name="tension" value="{{ values.get('tension', '') }}" maxlength="40" placeholder="e.g. 11 kg"></label>
+  </div>
+  <div class="field-grid checks">
+    <label class="check"><input type="checkbox" name="child" value="1" {% if values.get('child') %}checked{% endif %}>Kids’ price</label>
+    <label class="check"><input type="checkbox" name="priority" value="1" {% if values.get('priority') %}checked{% endif %}>Priority</label>
+  </div>
+  <input type="hidden" name="shown_price" value="">
+  <div class="field-grid price-preview">
+    <div><p class="muted">Suggested charge</p><output data-suggested-charge aria-live="polite">{{ original.suggested_cents | euro if original else 'Open' }}</output></div>
+    <label>Override (€) <span class="optional">(optional)</span>
+      <input name="charge" inputmode="decimal" maxlength="10" value="{{ values.get('charge', values.get('override_cents') | decimal_euros) }}" placeholder="Use suggested charge">
+    </label>
+  </div>
+  <button class="button" type="submit">{{ "Save changes" if original else "Save job" }}</button>
+</form>
+{% endblock %}

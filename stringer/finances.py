@@ -1,0 +1,115 @@
+import re
+import sqlite3
+from datetime import date
+from zoneinfo import ZoneInfo
+from typing import Any
+
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+
+from . import private, read_submission_key
+from .db import db, write
+
+finance = Blueprint("finance", __name__)
+
+
+def parse_cents(value: str) -> int:
+    amount = value.strip().replace(",", ".")
+    if not re.fullmatch(r"[0-9]{1,7}(?:\.[0-9]{1,2})?", amount):
+        raise ValueError("Enter an amount in euros with up to two decimal places.")
+    euros, _, fraction = amount.partition(".")
+    return int(euros) * 100 + int(fraction.ljust(2, "0"))
+
+
+def euro(cents: int | None) -> str:
+    if cents is None:
+        return "Open"
+    return f"€{decimal_euros(cents)}"
+
+
+def decimal_euros(cents: int | None) -> str:
+    if cents is None:
+        return ""
+    return f"{cents // 100}.{cents % 100:02d}"
+
+
+def string_prices() -> list[sqlite3.Row]:
+    return db().execute("SELECT * FROM strings ORDER BY name").fetchall()
+
+
+@finance.route("/prices", methods=["GET", "POST"])
+@finance.route("/prices/<int:number>", methods=["POST"])
+@private
+def prices(number: int | None = None) -> Any:
+    error = None
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        try:
+            if number is None and not 0 < len(name) <= 80:
+                raise ValueError("Enter a string name of up to 80 characters.")
+            cents = parse_cents(request.form.get("price", ""))
+            with write() as connection:
+                if number is None:
+                    connection.execute("INSERT INTO strings (name, adult_cents) VALUES (?, ?)", (name, cents))
+                else:
+                    changed = connection.execute(
+                        "UPDATE strings SET adult_cents = ? WHERE id = ?", (cents, number)
+                    ).rowcount
+                    if not changed:
+                        abort(404)
+        except ValueError as invalid:
+            error = str(invalid)
+        except sqlite3.IntegrityError:
+            error = "A string with that name already exists."
+        else:
+            flash("String price saved.")
+            return redirect(url_for(".prices"), code=303)
+    return render_template(
+        "prices.html", prices=string_prices(), error=error, edited=number, values=request.form,
+    ), 400 if error else 200
+
+
+@finance.route("/purchases", methods=["GET", "POST"])
+@private
+def purchases() -> Any:
+    today = current_app.config["NOW"]().astimezone(ZoneInfo(current_app.config["TIMEZONE"])).date()
+    period = request.args.get("period", "all")
+    if period not in {"all", "year", "month"}:
+        abort(404)
+    error = None
+    if request.method == "POST":
+        try:
+            purchase_date = request.form.get("date", "")
+            parsed_date = date.fromisoformat(purchase_date)
+            if parsed_date.isoformat() != purchase_date:
+                raise ValueError
+        except ValueError:
+            error = "Enter the purchase date."
+        else:
+            try:
+                submission = read_submission_key()
+                amount = parse_cents(request.form.get("amount", ""))
+                note = request.form.get("note", "").strip()
+                if len(note) > 250:
+                    raise ValueError("Use up to 250 characters for the note.")
+                with write() as connection:
+                    connection.execute(
+                        """
+                        INSERT INTO purchases (submission_key, purchased_on, amount_cents, note)
+                        VALUES (?, ?, ?, ?) ON CONFLICT (submission_key) DO NOTHING
+                        """,
+                        (submission, purchase_date, amount, note),
+                    )
+            except ValueError as invalid:
+                error = str(invalid)
+            else:
+                flash("Purchase saved.")
+                return redirect(url_for(".purchases", period=period if period != "all" else None), code=303)
+    prefix = {"all": "", "year": f"{today.year:04d}-", "month": f"{today:%Y-%m}-"}[period]
+    records = db().execute("""
+        SELECT * FROM purchases WHERE purchased_on LIKE ?
+        ORDER BY purchased_on DESC, id DESC
+    """, (prefix + "%",)).fetchall()
+    return render_template(
+        "purchases.html", purchases=records, total=sum(purchase["amount_cents"] for purchase in records),
+        period=period, today=today.isoformat(), error=error, values=request.form,
+    ), 400 if error else 200

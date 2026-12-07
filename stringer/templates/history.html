@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% from '_job_list.html' import job_list %}
+{% block title %}History · Stringer{% endblock %}
+{% block content %}
+<h1>Returned rackets</h1>
+<section class="panel queue-section">
+  {{ job_list(returned, 'No rackets returned yet.') }}
+</section>
+{% endblock %}

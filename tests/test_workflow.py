@@ -1,0 +1,240 @@
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+from werkzeug.security import generate_password_hash
+
+from stringer import create_app
+
+
+class StringingWorkflowTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.deliveries = []
+        self.app = create_app({
+            "TESTING": True,
+            "DATABASE": Path(directory.name) / "stringer.sqlite",
+            "SECRET_KEY": "test-key",
+            "PASSWORD_HASH": generate_password_hash("test-password"),
+            "SESSION_COOKIE_SECURE": False,
+            "PUBLIC_ORIGIN": "http://localhost",
+            "SEND_PICKUP_EMAIL": self.deliveries.append,
+        })
+        self.browser = self.app.test_client()
+        self.owner = self.app.test_client()
+
+    def submit(self, browser, page, action, fields=None, follow=True):
+        csrf = re.search(r'name="csrf_token" value="([^"]+)"', page.get_data(as_text=True))
+        self.assertIsNotNone(csrf)
+        submission = re.search(r'name="submission_key" value="([^"]+)"', page.get_data(as_text=True))
+        form = {"csrf_token": csrf[1]}
+        if submission:
+            form["submission_key"] = submission[1]
+        return browser.post(action, data={**form, **(fields or {})}, follow_redirects=follow)
+
+    def sign_in(self):
+        self.assertEqual(self.browser.get("/").status_code, 303)
+        return self.submit(
+            self.browser, self.browser.get("/sign-in"), "/sign-in",
+            {"password": "test-password"},
+        )
+
+    def add_job(self, first="Mia", last="Meyer", **fields):
+        return self.submit(
+            self.browser, self.browser.get("/jobs/new"), "/jobs/new",
+            {"first_name": first, "last_name": last, **fields},
+        )
+
+    def test_receive_and_identify_rackets_in_priority_order(self):
+        self.sign_in()
+        first = self.add_job()
+        second = self.add_job(tension="11 kg", priority="1")
+        third = self.add_job("Sam", "Meyer", priority="1")
+        for number, response in enumerate((first, second, third), 1):
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(f"Tag #{number}", response.get_data(as_text=True))
+        queue = self.browser.get("/").get_data(as_text=True)
+        self.assertLess(queue.index("Tag #2"), queue.index("Tag #3"))
+        self.assertLess(queue.index("Tag #3"), queue.index("Tag #1"))
+        self.assertIn("Mia Meyer", queue)
+        self.assertIn("11 kg", queue)
+        self.assertIn("Mia Meyer", self.browser.get("/jobs/new").get_data(as_text=True))
+
+    def owner_link(self, response):
+        match = re.search(r'data-copy-link="http://localhost(/owner/[^"]+)"', response.get_data(as_text=True))
+        self.assertIsNotNone(match)
+        return match[1]
+
+    def test_owner_gets_one_pickup_email_and_link_expires_on_return(self):
+        self.sign_in()
+        first = self.add_job()
+        second = self.add_job("Sam", "PrivateSurname", tension="private tension", priority="1")
+        link = self.owner_link(first)
+        other_link = self.owner_link(second)
+        self.assertNotEqual(link, other_link)
+        first_page = self.owner.get(link)
+        self.assertIn("Mia", first_page.get_data(as_text=True))
+        other_page = self.owner.get(other_link).get_data(as_text=True)
+        self.assertIn("Sam", other_page)
+        self.assertNotIn("PrivateSurname", other_page)
+        self.assertNotIn("private tension", other_page)
+        self.assertNotIn("Tag #2", other_page)
+        qr = self.browser.get("/jobs/1/qr")
+        self.assertEqual(qr.mimetype, "image/svg+xml")
+        self.assertTrue(qr.data.startswith(b"<svg"))
+        self.assertEqual(self.owner.get("/jobs/1/qr").status_code, 303)
+        response = self.submit(self.owner, first_page, link, {"email": "mia@example.com"})
+        self.assertIn("Email notification set", response.get_data(as_text=True))
+        self.assertEqual(self.deliveries, [])
+        self.submit(self.owner, first_page, link, {"email": "another@example.com"})
+        self.submit(self.browser, first, "/jobs/1/ready")
+        self.submit(self.browser, first, "/jobs/1/ready")
+        self.assertEqual(len(self.deliveries), 1)
+        self.assertEqual(self.deliveries[0]["To"], "mia@example.com")
+        self.assertIn("Ready for pickup", self.deliveries[0].get_body().get_content())
+        ready = self.owner.get(link)
+        self.assertIn("Ready for pickup", ready.get_data(as_text=True))
+        self.assertNotIn('name="email"', ready.get_data(as_text=True))
+        self.assertIn("Tag #1", self.browser.get("/").get_data(as_text=True))
+        self.submit(self.browser, first, "/jobs/1/return")
+        self.assertEqual(self.owner.get(link).status_code, 410)
+        self.assertNotIn("Mia", self.owner.get(link).get_data(as_text=True))
+        self.assertNotIn("Tag #1", self.browser.get("/").get_data(as_text=True))
+        self.assertIn("Tag #1", self.browser.get("/history").get_data(as_text=True))
+        self.assertEqual(self.owner.get(other_link).status_code, 200)
+
+    def set_price(self, name, price, number=None):
+        action = "/prices" if number is None else f"/prices/{number}"
+        return self.submit(
+            self.browser, self.browser.get("/prices"), action, {"name": name, "price": price}
+        )
+
+    def test_string_prices_child_price_and_override_are_saved_per_job(self):
+        self.sign_in()
+        self.assertEqual(self.set_price("String A", "17.50").status_code, 200)
+        self.assertEqual(self.set_price("String B", "21.00").status_code, 200)
+        for option, amount in (("1", "€17.50"), ("2", "€21.00")):
+            job = self.add_job(string_id=option)
+            self.assertIn(amount, job.get_data(as_text=True))
+            child = self.add_job(string_id=option, child="1")
+            self.assertIn("€15.00", child.get_data(as_text=True))
+        self.assertEqual(self.set_price("String A", "19.00", 1).status_code, 200)
+        self.assertIn("€17.50", self.browser.get("/jobs/1").get_data(as_text=True))
+        self.assertIn("€19.00", self.add_job(string_id="1").get_data(as_text=True))
+
+        edit = self.browser.get("/jobs/1/edit")
+        updated = self.submit(self.browser, edit, "/jobs/1/edit", {
+            "first_name": "Mia", "last_name": "Meyer", "string_id": "1",
+            "tension": "10.5 kg", "charge": "18.25",
+        })
+        self.assertIn("€18.25", updated.get_data(as_text=True))
+        self.assertIn("10.5 kg", updated.get_data(as_text=True))
+        self.assertIn("€18.25", self.browser.get("/jobs/1").get_data(as_text=True))
+
+    def test_purchase_totals_follow_calendar_month_and_year(self):
+        from datetime import datetime, timezone
+
+        self.app.config["NOW"] = lambda: datetime(2026, 11, 30, 23, 15, tzinfo=timezone.utc)
+        self.sign_in()
+        for date, amount, note in (
+            ("2025-12-31", "80.00", "Last year"),
+            ("2026-01-01", "30.00", "Earlier this year"),
+            ("2026-11-30", "12.55", "Last month"),
+            ("2026-12-01", "20,10", "December purchase"),
+            ("2026-12-06", "4.00", ""),
+        ):
+            response = self.submit(
+                self.browser, self.browser.get("/purchases"), "/purchases",
+                {"date": date, "amount": amount, "note": note},
+            )
+            self.assertEqual(response.status_code, 200)
+        all_time = self.browser.get("/purchases").get_data(as_text=True)
+        year = self.browser.get("/purchases?period=year").get_data(as_text=True)
+        month = self.browser.get("/purchases?period=month").get_data(as_text=True)
+        self.assertIn("€146.65", all_time)
+        self.assertIn("Last year", all_time)
+        self.assertIn("€66.65", year)
+        self.assertNotIn("Last year", year)
+        self.assertIn("Last month", year)
+        self.assertIn("€24.10", month)
+        self.assertIn("December purchase", month)
+        self.assertNotIn("Last month", month)
+
+    def test_price_form_can_add_after_invalid_edit_without_overwriting_a_string(self):
+        self.sign_in()
+        self.set_price("Original", "20.00")
+        self.add_job(string_id="1")
+        invalid = self.set_price("Original", "invalid", 1)
+        self.assertEqual(invalid.status_code, 400)
+        add_section = invalid.get_data(as_text=True).split("<h2>Add a string</h2>", 1)[1]
+        form_opening = re.search(r"<form[^>]+>", add_section)[0]
+        action = re.search(r'action="([^"]+)"', form_opening)
+        self.assertIsNotNone(action)
+        self.submit(self.browser, invalid, action[1], {"name": "New", "price": "15.00"})
+
+        changed = self.set_price("Renamed", "22.00", 1)
+        self.assertEqual(changed.status_code, 200)
+        page = self.browser.get("/prices").get_data(as_text=True)
+        self.assertIn("Original", page)
+        self.assertIn("New", page)
+        self.assertNotIn("Renamed", page)
+        job = self.browser.get("/jobs/1").get_data(as_text=True)
+        self.assertIn("Original", job)
+        self.assertIn("€20.00", job)
+
+    def test_interrupted_pickup_notification_can_be_reconciled_without_automatic_resend(self):
+        from datetime import datetime, timedelta, timezone
+
+        self.sign_in()
+        job = self.add_job()
+        link = self.owner_link(job)
+        self.submit(self.owner, self.owner.get(link), link, {"email": "mia@example.com"})
+        now = datetime(2026, 12, 1, 13, tzinfo=timezone.utc)
+        self.app.config["NOW"] = lambda: now
+
+        def interrupted(_message):
+            raise SystemExit("test interruption")
+
+        self.app.config["SEND_PICKUP_EMAIL"] = interrupted
+        with self.assertRaises(SystemExit):
+            self.submit(self.browser, job, "/jobs/1/ready")
+        self.app.config["SEND_PICKUP_EMAIL"] = self.deliveries.append
+        now += timedelta(minutes=10)
+        runner = self.app.test_cli_runner()
+        self.assertEqual(runner.invoke(args=["deliver-pickup-email"]).exit_code, 0)
+        self.assertIn("delivery is unconfirmed", self.browser.get("/jobs/1").get_data(as_text=True))
+        self.assertEqual(self.deliveries, [])
+        self.assertEqual(runner.invoke(args=["deliver-pickup-email", "--retry-unconfirmed", "1"]).exit_code, 0)
+        runner.invoke(args=["deliver-pickup-email", "--retry-unconfirmed", "1"])
+        self.assertEqual(len(self.deliveries), 1)
+
+    def test_submit_with_outdated_price_prompts_for_review(self):
+        self.sign_in()
+        self.set_price("String A", "17.50")
+        intake = self.browser.get("/jobs/new")
+        self.set_price("String A", "19.00", 1)
+        fields = {"first_name": "Mia", "last_name": "Meyer", "string_id": "1"}
+        stale = self.submit(self.browser, intake, "/jobs/new", {**fields, "shown_price": "17.50"})
+        self.assertEqual(stale.status_code, 400)
+        self.assertIn("The suggested charge changed.", stale.get_data(as_text=True))
+        self.assertNotIn("Tag #1", self.browser.get("/").get_data(as_text=True))
+        fresh = self.submit(self.browser, stale, "/jobs/new", {**fields, "shown_price": "19.00"})
+        self.assertIn("€19.00", fresh.get_data(as_text=True))
+
+    def test_repeated_intake_and_purchase_submissions_are_recorded_once(self):
+        self.sign_in()
+        intake = self.browser.get("/jobs/new")
+        fields = {"first_name": "Mia", "last_name": "Meyer"}
+        self.assertIn("Tag #1", self.submit(self.browser, intake, "/jobs/new", fields).get_data(as_text=True))
+        self.assertIn("Tag #1", self.submit(self.browser, intake, "/jobs/new", fields).get_data(as_text=True))
+        self.assertNotIn("Tag #2", self.browser.get("/").get_data(as_text=True))
+        self.assertIn("Tag #2", self.add_job().get_data(as_text=True))
+
+        purchase = self.browser.get("/purchases")
+        spending = {"date": "2026-12-01", "amount": "24.50"}
+        self.submit(self.browser, purchase, "/purchases", spending)
+        replay = self.submit(self.browser, purchase, "/purchases", spending)
+        self.assertIn("€24.50", replay.get_data(as_text=True))
+        self.assertNotIn("€49.00", replay.get_data(as_text=True))

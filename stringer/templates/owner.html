@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block title %}Racket status · Stringer{% endblock %}
+{% block layout %}narrow owner-page{% endblock %}
+{% block content %}
+<section class="panel stack">
+  {% if first_name %}
+  <div>
+    <p class="owner-name">{{ first_name }}</p>
+    <h1>{{ status }}</h1>
+  </div>
+  {% if can_subscribe %}
+  <form method="post" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+    <label>Email for pickup notification
+      <input type="email" name="email" maxlength="254" autocomplete="email" required>
+    </label>
+    <button class="button" type="submit">Notify me</button>
+  </form>
+  {% elif subscribed %}
+  <p class="notice" role="status">Email notification set.</p>
+  {% endif %}
+  {% else %}
+  <h1>Link unavailable</h1>
+  <p>This racket status link is no longer available.</p>
+  {% endif %}
+</section>
+{% endblock %}
