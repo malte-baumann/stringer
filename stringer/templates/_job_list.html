@@ -6,7 +6,7 @@
       <a class="job-row" href="{{ url_for('jobs.detail', number=job.id) }}">
         <span class="tag">Auftrag #{{ job.id }}</span>
         <span class="job-owner"><strong>{{ job.first_name }} {{ job.last_name }}</strong>
-          <span>{{ job.string_name or 'Saite offen' }} · {{ job.tension or 'Besaitungshärte offen' }}</span>
+          <span>{{ job.string_name or 'Saite offen' }} · {{ (job.tension | tension_in_kg) or 'Besaitungshärte offen' }}</span>
           {% if statuses %}
           {% set completed_at = job.ready_at or job.returned_at %}
           <span>

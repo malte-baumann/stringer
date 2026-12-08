@@ -21,6 +21,13 @@ STATUS = {"received": "Angenommen", "ready": "Abholbereit", "returned": "Abgehol
 KIDS_PRICE_CENTS = 1500
 
 
+@jobs.app_template_filter()
+def tension_in_kg(tension: str) -> str:
+    if re.fullmatch(r"[0-9]+(?:[.,][0-9]+)?(?:\s*[/–-]\s*[0-9]+(?:[.,][0-9]+)?)*", tension):
+        return f"{tension} Kg"
+    return tension
+
+
 def utc_now() -> str:
     return current_app.config["NOW"]().astimezone(timezone.utc).isoformat()
 

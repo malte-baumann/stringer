@@ -51,7 +51,7 @@ class StringingWorkflowTest(unittest.TestCase):
         self.sign_in()
         first = self.add_job()
         second = self.add_job(tension="11 kg", priority="1")
-        third = self.add_job("Sam", "Meyer", priority="1")
+        third = self.add_job("Sam", "Meyer", tension="10,5", priority="1")
         for number, response in enumerate((first, second, third), 1):
             self.assertEqual(response.status_code, 200)
             self.assertIn(f"Auftrag #{number}", response.get_data(as_text=True))
@@ -60,6 +60,9 @@ class StringingWorkflowTest(unittest.TestCase):
         self.assertLess(queue.index("Auftrag #3"), queue.index("Auftrag #1"))
         self.assertIn("Mia Meyer", queue)
         self.assertIn("11 kg", queue)
+        self.assertIn("10,5 kg", queue)
+        self.assertNotIn("11 kg kg", queue)
+        self.assertIn("Besaitungshärte offen", queue)
         self.assertIn("Mia Meyer", self.browser.get("/jobs/new").get_data(as_text=True))
 
     def owner_link(self, response):
