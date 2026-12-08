@@ -1,6 +1,6 @@
 import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from flask import current_app, g
@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     priority INTEGER NOT NULL DEFAULT 0 CHECK (priority IN (0, 1)),
     status TEXT NOT NULL DEFAULT 'received'
         CHECK (status IN ('received', 'ready', 'returned')),
+    paid_at TEXT,
     ready_at TEXT,
     returned_at TEXT
 );
@@ -75,9 +76,11 @@ def write() -> Iterator[sqlite3.Connection]:
 
 def init_db(path: str | Path) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with connect(path) as connection:
-        connection.executescript(SCHEMA)
-    connection.close()
+    with closing(connect(path)) as connection, connection:
+        connection.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
+        columns = {column["name"] for column in connection.execute("PRAGMA table_info(jobs)")}
+        if "paid_at" not in columns:
+            connection.execute("ALTER TABLE jobs ADD COLUMN paid_at TEXT")
 
 
 def close_db(_error: BaseException | None = None) -> None:

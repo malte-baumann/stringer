@@ -102,12 +102,62 @@ class StringingWorkflowTest(unittest.TestCase):
         self.assertIn("Abholbereit", ready.get_data(as_text=True))
         self.assertNotIn('name="email"', ready.get_data(as_text=True))
         self.assertIn("Auftrag #1", self.browser.get("/").get_data(as_text=True))
+        self.submit(self.browser, first, "/jobs/1/pay")
         self.submit(self.browser, first, "/jobs/1/return")
         self.assertEqual(self.owner.get(link).status_code, 410)
         self.assertNotIn("Mia", self.owner.get(link).get_data(as_text=True))
         self.assertNotIn("Auftrag #1", self.browser.get("/").get_data(as_text=True))
         self.assertIn("Auftrag #1", self.browser.get("/history").get_data(as_text=True))
         self.assertEqual(self.owner.get(other_link).status_code, 200)
+
+    def test_payment_before_or_after_stringing_is_required_for_pickup(self):
+        self.sign_in()
+        received = self.add_job()
+        self.assertIn("Unbezahlt", received.get_data(as_text=True))
+        paid = self.submit(self.browser, received, "/jobs/1/pay")
+        self.assertIn(">Bezahlt<", paid.get_data(as_text=True))
+        self.assertIn(">Bezahlt<", self.browser.get("/").get_data(as_text=True))
+        self.assertEqual(self.submit(self.browser, received, "/jobs/1/return").status_code, 409)
+
+        ready = self.submit(self.browser, paid, "/jobs/1/ready")
+        self.assertIn(">Bezahlt<", ready.get_data(as_text=True))
+        self.assertEqual(self.submit(self.browser, ready, "/jobs/1/return").status_code, 200)
+
+        second = self.add_job("Sam", "Meyer")
+        link = self.owner_link(second)
+        ready = self.submit(self.browser, second, "/jobs/2/ready")
+        blocked = self.submit(self.browser, ready, "/jobs/2/return")
+        self.assertEqual(blocked.status_code, 409)
+        self.assertIn("Erfasse zuerst die Zahlung.", blocked.get_data(as_text=True))
+        self.assertEqual(self.owner.get(link).status_code, 200)
+
+        paid = self.submit(self.browser, ready, "/jobs/2/pay")
+        self.assertIn(">Bezahlt<", paid.get_data(as_text=True))
+        self.assertNotIn(">Bezahlt<", self.owner.get(link).get_data(as_text=True))
+        self.assertEqual(self.submit(self.browser, ready, "/jobs/2/pay").status_code, 200)
+        self.assertEqual(self.submit(self.browser, paid, "/jobs/2/return").status_code, 200)
+        self.assertEqual(self.submit(self.browser, paid, "/jobs/2/pay").status_code, 409)
+        self.assertEqual(self.owner.get(link).status_code, 410)
+
+    def test_existing_database_keeps_returned_jobs_without_assuming_payment(self):
+        import sqlite3
+
+        self.sign_in()
+        self.add_job()
+        with sqlite3.connect(self.app.config["DATABASE"]) as database:
+            database.execute("ALTER TABLE jobs DROP COLUMN paid_at")
+            database.execute(
+                "UPDATE jobs SET status = 'returned', ready_at = received_at, returned_at = received_at"
+            )
+
+        self.browser = create_app(dict(self.app.config)).test_client()
+        self.sign_in()
+        history = self.browser.get("/history").get_data(as_text=True)
+        self.assertIn("Auftrag #1", history)
+        self.assertIn("Zahlung nicht erfasst", history)
+        job = self.browser.get("/jobs/1").get_data(as_text=True)
+        self.assertIn("Zahlung nicht erfasst", job)
+        self.assertNotIn("Als bezahlt markieren", job)
 
     def set_price(self, name, price, number=None):
         action = "/prices" if number is None else f"/prices/{number}"
@@ -287,6 +337,7 @@ class StringingWorkflowTest(unittest.TestCase):
         self.sign_in()
         first = self.add_job("Éva", "Meyer", tension="11 kg", charge="18.50")
         self.submit(self.browser, first, "/jobs/1/ready")
+        self.submit(self.browser, first, "/jobs/1/pay")
         self.submit(self.browser, first, "/jobs/1/return")
 
         now = datetime(2026, 11, 30, 23, 30, tzinfo=timezone.utc)
@@ -322,10 +373,12 @@ class StringingWorkflowTest(unittest.TestCase):
         self.set_price("String A", "17.55")
         first = self.add_job(string_id="1")
         self.submit(self.browser, first, "/jobs/1/ready")
+        self.submit(self.browser, first, "/jobs/1/pay")
         self.submit(self.browser, first, "/jobs/1/return")
 
         second = self.add_job("Sam", "Meyer", charge="12.25")
         self.submit(self.browser, second, "/jobs/2/ready")
+        self.submit(self.browser, second, "/jobs/2/pay")
         now = datetime(2025, 12, 31, 23, 30, tzinfo=timezone.utc)
         self.submit(self.browser, second, "/jobs/2/return")
         self.submit(self.browser, second, "/jobs/2/return")
@@ -335,6 +388,7 @@ class StringingWorkflowTest(unittest.TestCase):
         self.submit(self.browser, waiting, "/jobs/3/ready")
         unpriced = self.add_job("Unpriced", "Owner")
         self.submit(self.browser, unpriced, "/jobs/4/ready")
+        self.submit(self.browser, unpriced, "/jobs/4/pay")
         self.submit(self.browser, unpriced, "/jobs/4/return")
         self.submit(self.browser, self.browser.get("/purchases"), "/purchases", {
             "date": "2026-01-01", "amount": "16.00",

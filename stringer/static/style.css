@@ -105,6 +105,7 @@ main > h1 { margin-bottom: 24px; }
   line-height: 1.2;
 }
 .button:hover { background: var(--green-hover); }
+.button:disabled { background: var(--wash); color: var(--subtle); cursor: default; }
 .button.secondary { border-color: var(--line); background: var(--surface); color: var(--green); }
 .button.secondary:hover { background: var(--wash); }
 

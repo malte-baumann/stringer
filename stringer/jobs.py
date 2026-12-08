@@ -28,6 +28,15 @@ def tension_in_kg(tension: str) -> str:
     return tension
 
 
+@jobs.app_template_filter()
+def payment_status(job: sqlite3.Row) -> str:
+    if job["paid_at"] is not None:
+        return "Bezahlt"
+    if job["status"] == "returned":
+        return "Zahlung nicht erfasst"
+    return "Unbezahlt"
+
+
 def utc_now() -> str:
     return current_app.config["NOW"]().astimezone(timezone.utc).isoformat()
 
@@ -225,15 +234,32 @@ def mark_ready(number: int) -> WerkzeugResponse:
     return redirect(url_for(".detail", number=number), code=303)
 
 
+@jobs.post("/jobs/<int:number>/pay")
+@private
+def mark_paid(number: int) -> WerkzeugResponse:
+    with write() as connection:
+        job = get_job(number)
+        if job["status"] not in ("received", "ready"):
+            abort(409, description="Die Zahlung kann nur für angenommene oder abholbereite Aufträge erfasst werden.")
+        if job["paid_at"] is None:
+            connection.execute("UPDATE jobs SET paid_at = ? WHERE id = ?", (utc_now(), number))
+    return redirect(url_for(".detail", number=number), code=303)
+
+
 @jobs.post("/jobs/<int:number>/return")
 @private
 def mark_returned(number: int) -> WerkzeugResponse:
-    get_job(number)
     with write() as connection:
-        changed = connection.execute("""
-            UPDATE jobs SET status = 'returned', returned_at = ? WHERE id = ? AND status = 'ready'
-        """, (utc_now(), number)).rowcount
-        if changed:
+        job = get_job(number)
+        if job["status"] != "returned":
+            if job["status"] != "ready":
+                abort(409, description="Der Schläger muss zuerst abholbereit sein.")
+            if job["paid_at"] is None:
+                abort(409, description="Erfasse zuerst die Zahlung.")
+            connection.execute(
+                "UPDATE jobs SET status = 'returned', returned_at = ? WHERE id = ?",
+                (utc_now(), number),
+            )
             connection.execute("UPDATE pickup_notifications SET email = NULL WHERE job_id = ?", (number,))
     return redirect(url_for(".detail", number=number), code=303)
 

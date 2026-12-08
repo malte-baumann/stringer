@@ -12,16 +12,29 @@
     <div><dt>Saite</dt><dd>{{ job.string_name or 'Offen' }}</dd></div>
     <div><dt>Besaitungshärte</dt><dd>{{ job.tension or 'Offen' }}</dd></div>
     <div><dt>Betrag</dt><dd>{{ job.charge_cents | euro }}</dd></div>
+    <div><dt>Zahlungsstatus</dt><dd>{{ job | payment_status }}</dd></div>
     <div><dt>Angenommen</dt><dd><time datetime="{{ job.received_at }}">{{ job.received_at | local_time }}</time></dd></div>
     {% if job.ready_at %}<div><dt>Besaitet</dt><dd><time datetime="{{ job.ready_at }}">{{ job.ready_at | local_time }}</time></dd></div>{% endif %}
     {% if job.returned_at %}<div><dt>Abgeholt</dt><dd><time datetime="{{ job.returned_at }}">{{ job.returned_at | local_time }}</time></dd></div>{% endif %}
   </dl>
   {% if job.status != 'returned' %}
-  <div class="actions"><form method="post" action="{{ url_for('jobs.mark_ready' if job.status == 'received' else 'jobs.mark_returned', number=job.id) }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button class="button" type="submit">{{ 'Als abholbereit markieren' if job.status == 'received' else 'Als abgeholt markieren' }}</button>
-  </form>
-  <a class="button secondary" href="{{ url_for('jobs.new', number=job.id) }}">Auftrag bearbeiten</a></div>
+  {% set pickup_blocked = job.status == 'ready' and job.paid_at is none %}
+  <div class="actions">
+    <form method="post" action="{{ url_for('jobs.mark_ready' if job.status == 'received' else 'jobs.mark_returned', number=job.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="button" type="submit"{% if pickup_blocked %} disabled aria-describedby="payment-required"{% endif %}>
+        {{ 'Als abholbereit markieren' if job.status == 'received' else 'Als abgeholt markieren' }}
+      </button>
+    </form>
+    {% if job.paid_at is none %}
+    <form method="post" action="{{ url_for('jobs.mark_paid', number=job.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="button{{ ' secondary' if job.status == 'received' else '' }}" type="submit">Als bezahlt markieren</button>
+    </form>
+    {% endif %}
+    <a class="button secondary" href="{{ url_for('jobs.new', number=job.id) }}">Auftrag bearbeiten</a>
+  </div>
+  {% if pickup_blocked %}<p id="payment-required" class="muted">Erfasse zuerst die Zahlung.</p>{% endif %}
   {% elif job.charge_cents is none %}
   <form method="post" class="stack" action="{{ url_for('jobs.record_missing_charge', number=job.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

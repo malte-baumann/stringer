@@ -99,7 +99,12 @@ test("phone intake, pricing, QR signup, pickup email and link expiry", { timeout
   assert.match(await readFile(join(work, "mail", files[0]), "utf8"), /To: mia@example\.com/);
   await owner.reload();
   await owner.getByRole("heading", { name: "Abholbereit" }).waitFor();
-  await page.getByRole("button", { name: "Als abgeholt markieren" }).click();
+  const markReturned = page.getByRole("button", { name: "Als abgeholt markieren" });
+  assert.equal(await markReturned.isDisabled(), true);
+  await page.getByRole("button", { name: "Als bezahlt markieren" }).click();
+  await page.getByText("Bezahlt", { exact: true }).waitFor();
+  assert.equal(await markReturned.isEnabled(), true);
+  await markReturned.click();
   await page.getByText("Abgeholt", { exact: true }).first().waitFor();
   assert.equal((await owner.reload()).status(), 410);
 
