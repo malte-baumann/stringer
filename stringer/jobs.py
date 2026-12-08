@@ -17,7 +17,7 @@ from .qr import qr_svg
 from .reporting import reporting_period
 
 jobs = Blueprint("jobs", __name__)
-STATUS = {"received": "Received", "ready": "Ready for pickup", "returned": "Returned"}
+STATUS = {"received": "Angenommen", "ready": "Abholbereit", "returned": "Abgeholt"}
 KIDS_PRICE_CENTS = 1500
 
 
@@ -80,7 +80,7 @@ def get_job(number: int) -> sqlite3.Row:
 def new(number: int | None = None) -> Any:
     original = get_job(number) if number is not None else None
     if original is not None and original["status"] == "returned":
-        abort(409, description="This racket has already been returned.")
+        abort(409, description="Dieser Schläger wurde bereits abgeholt.")
     error = None
     if request.method == "POST":
         try:
@@ -109,11 +109,11 @@ def save_job(number: int | None) -> int:
     charge = request.form.get("charge", "").strip()
     shown_price = request.form.get("shown_price", "")
     if not all(0 < len(name) <= 80 for name in (first, last)):
-        raise ValueError("Enter the owner's first and last names.")
+        raise ValueError("Gib den Vor- und Nachnamen der Person ein.")
     if len(tension) > 40:
-        raise ValueError("Use up to 40 characters for tension.")
+        raise ValueError("Die Besaitungshärte darf höchstens 40 Zeichen lang sein.")
     if selection and not re.fullmatch(r"[0-9]{1,18}", selection):
-        raise ValueError("Choose a string from the price list.")
+        raise ValueError("Wähle eine Saite aus der Preisliste.")
     string_id = int(selection) if selection else None
     override = parse_cents(charge) if charge else None
     submission = read_submission_key() if number is None else None
@@ -126,12 +126,12 @@ def save_job(number: int | None) -> int:
                 return int(existing["id"])
         original = get_job(number) if number is not None else None
         if original is not None and original["status"] == "returned":
-            abort(409, description="This racket has already been returned.")
+            abort(409, description="Dieser Schläger wurde bereits abgeholt.")
         selected = connection.execute(
             "SELECT adult_cents FROM strings WHERE id = ?", (string_id,)
         ).fetchone() if string_id is not None else None
         if string_id is not None and selected is None:
-            raise ValueError("Choose a string from the price list.")
+            raise ValueError("Wähle eine Saite aus der Preisliste.")
         if original is not None and original["string_id"] == string_id and original["child"] == child:
             suggested = original["suggested_cents"]
         elif child:
@@ -139,7 +139,7 @@ def save_job(number: int | None) -> int:
         else:
             suggested = selected["adult_cents"] if selected else None
         if override is None and shown_price and shown_price != (decimal_euros(suggested) or "open"):
-            raise ValueError("The suggested charge changed. Review it and save again.")
+            raise ValueError("Der vorgeschlagene Betrag hat sich geändert. Prüfe ihn und speichere erneut.")
         details = (first, last, tension, priority, child, string_id, suggested, override)
         if number is not None:
             connection.execute("""
@@ -184,8 +184,8 @@ def record_missing_charge(number: int) -> WerkzeugResponse:
                   AND suggested_cents IS NULL AND override_cents IS NULL
             """, (charge, number)).rowcount
         if not changed:
-            abort(409, description="Only returned jobs with a missing charge can use this form.")
-        flash("Charge recorded.")
+            abort(409, description="Ein Betrag kann nur bei abgeholten Schlägern ohne erfassten Betrag nachgetragen werden.")
+        flash("Betrag gespeichert.")
     return redirect(url_for(".detail", number=number), code=303)
 
 
@@ -214,7 +214,7 @@ def mark_ready(number: int) -> WerkzeugResponse:
             """, (number,))
     sent = deliver(number)
     if sent in {"failed", "uncertain"}:
-        flash("The racket is ready. The pickup email could not be confirmed.")
+        flash("Der Schläger ist abholbereit. Der Versand der Abholbenachrichtigung konnte nicht bestätigt werden.")
     return redirect(url_for(".detail", number=number), code=303)
 
 
@@ -242,7 +242,7 @@ def owner(token: str) -> Any:
     if request.method == "POST" and job["status"] == "received":
         email = request.form.get("email", "").strip()
         if len(email) > 254 or not re.fullmatch(r"[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", email):
-            error = "Enter a valid email address."
+            error = "Gib eine gültige E-Mail-Adresse ein."
         else:
             with write() as connection:
                 connection.execute("""

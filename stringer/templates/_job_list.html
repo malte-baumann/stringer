@@ -4,18 +4,18 @@
     {% for job in jobs %}
     <li>
       <a class="job-row" href="{{ url_for('jobs.detail', number=job.id) }}">
-        <span class="tag">Tag #{{ job.id }}</span>
+        <span class="tag">Auftrag #{{ job.id }}</span>
         <span class="job-owner"><strong>{{ job.first_name }} {{ job.last_name }}</strong>
-          <span>{{ job.string_name or 'String open' }} · {{ job.tension or 'Tension open' }}</span>
+          <span>{{ job.string_name or 'Saite offen' }} · {{ job.tension or 'Besaitungshärte offen' }}</span>
           {% if statuses %}
           {% set completed_at = job.ready_at or job.returned_at %}
           <span>
             {% if completed_at %}<time datetime="{{ completed_at }}">{{ completed_at | local_time }}</time> · {% endif %}
-            {{ statuses[job.status] }} · {{ 'Charge missing' if job.charge_cents is none else job.charge_cents | euro }}
+            {{ statuses[job.status] }} · {{ 'Betrag fehlt' if job.charge_cents is none else job.charge_cents | euro }}
           </span>
           {% endif %}
         </span>
-        {% if job.priority and job.status == 'received' %}<span class="badge priority">Priority</span>{% endif %}
+        {% if job.priority and job.status == 'received' %}<span class="badge priority">Priorität</span>{% endif %}
         <span class="chevron" aria-hidden="true">›</span>
       </a>
     </li>

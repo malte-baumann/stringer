@@ -3,7 +3,7 @@ import os
 import re
 import secrets
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from functools import wraps
 from typing import Any
 from urllib.parse import urlsplit
@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from flask import (
     Flask, Response, abort, redirect, render_template, request, session, url_for,
 )
+from werkzeug.exceptions import BadRequest, Conflict, HTTPException
 from werkzeug.security import check_password_hash
 from werkzeug.wrappers import Response as WerkzeugResponse
 
@@ -98,7 +99,28 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
             expected = session.get("csrf_token")
             submitted = request.form.get("csrf_token", "")
             if not expected or not secrets.compare_digest(expected.encode(), submitted.encode()):
-                abort(400, description="Form expired. Open the page again and retry.")
+                abort(400, description="Das Formular ist abgelaufen. Öffne die Seite erneut und versuche es noch einmal.")
+
+    @app.errorhandler(HTTPException)
+    def show_http_error(error: HTTPException) -> WerkzeugResponse:
+        title = {
+            400: "Ungültige Anfrage",
+            403: "Zugriff verweigert",
+            404: "Seite nicht gefunden",
+            405: "Aktion nicht verfügbar",
+            409: "Auftrag konnte nicht geändert werden",
+            410: "Link nicht mehr verfügbar",
+            413: "Anfrage zu groß",
+            500: "Interner Serverfehler",
+        }.get(error.code or 500, "Ein Fehler ist aufgetreten")
+        description = (
+            error.description
+            if type(error) in (BadRequest, Conflict) and error.description != type(error).description
+            else None
+        )
+        response = error.get_response()
+        response.set_data(render_template("error.html", title=title, description=description))
+        return response
 
     @app.after_request
     def response_headers(response: Response) -> Response:
@@ -122,7 +144,7 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
                 session["signed_in"] = True
                 session["password_version"] = password_version()
                 return redirect(url_for("jobs.queue"), code=303)
-            return render_template("sign_in.html", error="That password didn't match."), 401
+            return render_template("sign_in.html", error="Das Passwort ist falsch."), 401
         return render_template("sign_in.html")
 
     @app.post("/sign-out")
@@ -137,9 +159,10 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
     app.add_template_filter(decimal_euros)
     display_timezone = ZoneInfo(app.config["TIMEZONE"])
     app.add_template_filter(
-        lambda value: datetime.fromisoformat(value).astimezone(display_timezone).strftime("%d %b %Y, %H:%M"),
+        lambda value: datetime.fromisoformat(value).astimezone(display_timezone).strftime("%d.%m.%Y, %H:%M"),
         "local_time",
     )
+    app.add_template_filter(lambda value: date.fromisoformat(value).strftime("%d.%m.%Y"), "local_date")
     app.cli.add_command(deliver_pickup_email)
     app.teardown_appcontext(close_db)
     init_db(app.config["DATABASE"])
@@ -155,7 +178,7 @@ def csrf_token() -> str:
 def read_submission_key() -> str:
     value = request.form.get("submission_key", "")
     if not re.fullmatch(r"[a-zA-Z0-9_-]{24}", value):
-        raise ValueError("This form expired. Review the details and save again.")
+        raise ValueError("Das Formular ist abgelaufen. Prüfe die Angaben und speichere erneut.")
     return value
 
 

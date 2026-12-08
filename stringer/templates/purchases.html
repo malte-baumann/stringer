@@ -1,25 +1,25 @@
 {% extends 'base.html' %}
 {% from '_period_tabs.html' import period_tabs %}
-{% block title %}Purchases · Stringer{% endblock %}
+{% block title %}Finanzen · Stringer{% endblock %}
 {% block content %}
 <div class="page-heading report-heading">
-  <h1>Purchases &amp; income</h1>
+  <h1>Einnahmen und Ausgaben</h1>
   <div class="actions">
-    {{ period_tabs('finance.purchases', period, 'Reporting period') }}
-    <a class="button secondary" href="#add-purchase">Add purchase</a>
+    {{ period_tabs('finance.purchases', period, 'Abrechnungszeitraum') }}
+    <a class="button secondary" href="#add-purchase">Kauf erfassen</a>
   </div>
 </div>
 <dl class="panel report-totals">
-  <div><dt>Stringing income</dt><dd class="report-amount">{{ income | euro }}</dd></div>
-  <div><dt>Total spending</dt><dd class="report-amount spend-total">{{ spending | euro }}</dd></div>
-  <div><dt>Income less purchases</dt><dd class="report-amount">{{ balance | euro }}</dd></div>
+  <div><dt>Einnahmen aus Besaitungen</dt><dd class="report-amount">{{ income | euro }}</dd></div>
+  <div><dt>Gesamtausgaben</dt><dd class="report-amount spend-total">{{ spending | euro }}</dd></div>
+  <div><dt>Einnahmen abzüglich Ausgaben</dt><dd class="report-amount">{{ balance | euro }}</dd></div>
 </dl>
 <div class="two-column">
   <div>
     <section class="panel stack" aria-labelledby="income-title">
       <div>
-        <h2 id="income-title">Stringing income</h2>
-        <p class="muted">Uses recorded charges for returned rackets, by pickup date.</p>
+        <h2 id="income-title">Einnahmen aus Besaitungen</h2>
+        <p class="muted">Die erfassten Beträge zählen am Abholdatum als Einnahmen.</p>
       </div>
       {% if returned %}
       <ul class="purchase-list report-list">
@@ -27,40 +27,40 @@
         <li>
           <div>
             <a class="report-link" href="{{ url_for('jobs.detail', number=job.id) }}">{{ job.first_name }} {{ job.last_name }}</a>
-            <p>Tag #{{ job.id }}{% if job.returned_at %} · <time datetime="{{ job.returned_at }}">{{ job.returned_at | local_time }}</time>{% endif %}</p>
+            <p>Auftrag #{{ job.id }}{% if job.returned_at %} · <time datetime="{{ job.returned_at }}">{{ job.returned_at | local_time }}</time>{% endif %}</p>
           </div>
-          <strong>{{ 'Charge missing' if job.charge_cents is none else job.charge_cents | euro }}</strong>
+          <strong>{{ 'Betrag fehlt' if job.charge_cents is none else job.charge_cents | euro }}</strong>
         </li>
         {% endfor %}
       </ul>
       {% else %}
-      <p class="empty">No rackets were returned in this period.</p>
+      <p class="empty">In diesem Zeitraum wurden keine Schläger abgeholt.</p>
       {% endif %}
     </section>
     <section class="panel stack" aria-labelledby="purchases-title">
-      <h2 id="purchases-title">String purchases</h2>
+      <h2 id="purchases-title">Saitenkäufe</h2>
       {% if purchases %}
       <ul class="purchase-list report-list">
         {% for purchase in purchases %}
-        <li><div><time datetime="{{ purchase.purchased_on }}">{{ purchase.purchased_on }}</time>{% if purchase.note %}<p>{{ purchase.note }}</p>{% endif %}</div>
+        <li><div><time datetime="{{ purchase.purchased_on }}">{{ purchase.purchased_on | local_date }}</time>{% if purchase.note %}<p>{{ purchase.note }}</p>{% endif %}</div>
           <strong>{{ purchase.amount_cents | euro }}</strong></li>
         {% endfor %}
       </ul>
       {% else %}
-      <p class="empty">No purchases in this period.</p>
+      <p class="empty">In diesem Zeitraum gab es keine Käufe.</p>
       {% endif %}
     </section>
   </div>
   <section id="add-purchase" class="panel stack" aria-labelledby="add-purchase-title">
-    <h2 id="add-purchase-title">Add a purchase</h2>
+    <h2 id="add-purchase-title">Kauf erfassen</h2>
     <form method="post" class="stack">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="submission_key" value="{{ submission_field() }}">
       {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
-      <label>Date<input type="date" name="date" value="{{ values.get('date', today) }}" required></label>
-      <label>Total paid (€)<input name="amount" inputmode="decimal" maxlength="10" value="{{ values.get('amount', '') }}" required></label>
-      <label>Note <span class="optional">(optional)</span><textarea name="note" rows="2" maxlength="250">{{ values.get('note', '') }}</textarea></label>
-      <button class="button" type="submit">Save purchase</button>
+      <label>Datum<input type="date" name="date" value="{{ values.get('date', today) }}" required></label>
+      <label>Gezahlter Betrag (€)<input name="amount" inputmode="decimal" maxlength="10" value="{{ values.get('amount', '') }}" required></label>
+      <label>Notiz <span class="optional">(optional)</span><textarea name="note" rows="2" maxlength="250">{{ values.get('note', '') }}</textarea></label>
+      <button class="button" type="submit">Kauf speichern</button>
     </form>
   </section>
 </div>

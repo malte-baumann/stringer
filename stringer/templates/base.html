@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="de">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -16,15 +16,15 @@
       <a class="brand" href="{{ url_for('jobs.queue') }}"><span class="brand-mark" aria-hidden="true"></span>Stringer</a>
       {% endif %}
       {% if session.get('signed_in') and not public_page %}
-      <nav aria-label="Main navigation">
-        <a href="{{ url_for('jobs.queue') }}" {% if request.endpoint == 'jobs.queue' %}aria-current="page"{% endif %}>Queue</a>
-        <a href="{{ url_for('finance.purchases') }}" {% if request.endpoint == 'finance.purchases' %}aria-current="page"{% endif %}>Purchases</a>
-        <a href="{{ url_for('jobs.history') }}" {% if request.endpoint == 'jobs.history' %}aria-current="page"{% endif %}>History</a>
-        <a href="{{ url_for('finance.prices') }}" {% if request.endpoint == 'finance.prices' %}aria-current="page"{% endif %}>Prices</a>
+      <nav aria-label="Hauptnavigation">
+        <a href="{{ url_for('jobs.queue') }}" {% if request.endpoint == 'jobs.queue' %}aria-current="page"{% endif %}>Aufträge</a>
+        <a href="{{ url_for('finance.purchases') }}" {% if request.endpoint == 'finance.purchases' %}aria-current="page"{% endif %}>Finanzen</a>
+        <a href="{{ url_for('jobs.history') }}" {% if request.endpoint == 'jobs.history' %}aria-current="page"{% endif %}>Verlauf</a>
+        <a href="{{ url_for('finance.prices') }}" {% if request.endpoint == 'finance.prices' %}aria-current="page"{% endif %}>Preise</a>
       </nav>
       <form method="post" action="{{ url_for('sign_out') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="text-button" type="submit">Sign out</button>
+        <button class="text-button" type="submit">Abmelden</button>
       </form>
       {% endif %}
     </div>

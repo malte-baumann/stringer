@@ -54,10 +54,10 @@ class StringingWorkflowTest(unittest.TestCase):
         third = self.add_job("Sam", "Meyer", priority="1")
         for number, response in enumerate((first, second, third), 1):
             self.assertEqual(response.status_code, 200)
-            self.assertIn(f"Tag #{number}", response.get_data(as_text=True))
+            self.assertIn(f"Auftrag #{number}", response.get_data(as_text=True))
         queue = self.browser.get("/").get_data(as_text=True)
-        self.assertLess(queue.index("Tag #2"), queue.index("Tag #3"))
-        self.assertLess(queue.index("Tag #3"), queue.index("Tag #1"))
+        self.assertLess(queue.index("Auftrag #2"), queue.index("Auftrag #3"))
+        self.assertLess(queue.index("Auftrag #3"), queue.index("Auftrag #1"))
         self.assertIn("Mia Meyer", queue)
         self.assertIn("11 kg", queue)
         self.assertIn("Mia Meyer", self.browser.get("/jobs/new").get_data(as_text=True))
@@ -76,33 +76,34 @@ class StringingWorkflowTest(unittest.TestCase):
         self.assertNotEqual(link, other_link)
         first_page = self.owner.get(link)
         self.assertIn("Mia", first_page.get_data(as_text=True))
+        self.assertIn('lang="de"', first_page.get_data(as_text=True))
         other_page = self.owner.get(other_link).get_data(as_text=True)
         self.assertIn("Sam", other_page)
         self.assertNotIn("PrivateSurname", other_page)
         self.assertNotIn("private tension", other_page)
-        self.assertNotIn("Tag #2", other_page)
+        self.assertNotIn("Auftrag #2", other_page)
         qr = self.browser.get("/jobs/1/qr")
         self.assertEqual(qr.mimetype, "image/svg+xml")
         self.assertTrue(qr.data.startswith(b"<svg"))
         self.assertEqual(self.owner.get("/jobs/1/qr").status_code, 303)
         response = self.submit(self.owner, first_page, link, {"email": "mia@example.com"})
-        self.assertIn("Email notification set", response.get_data(as_text=True))
+        self.assertIn("Du erhältst eine E-Mail", response.get_data(as_text=True))
         self.assertEqual(self.deliveries, [])
         self.submit(self.owner, first_page, link, {"email": "another@example.com"})
         self.submit(self.browser, first, "/jobs/1/ready")
         self.submit(self.browser, first, "/jobs/1/ready")
         self.assertEqual(len(self.deliveries), 1)
         self.assertEqual(self.deliveries[0]["To"], "mia@example.com")
-        self.assertIn("Ready for pickup", self.deliveries[0].get_body().get_content())
+        self.assertIn("Dein Schläger ist fertig bespannt.", self.deliveries[0].get_body().get_content())
         ready = self.owner.get(link)
-        self.assertIn("Ready for pickup", ready.get_data(as_text=True))
+        self.assertIn("Abholbereit", ready.get_data(as_text=True))
         self.assertNotIn('name="email"', ready.get_data(as_text=True))
-        self.assertIn("Tag #1", self.browser.get("/").get_data(as_text=True))
+        self.assertIn("Auftrag #1", self.browser.get("/").get_data(as_text=True))
         self.submit(self.browser, first, "/jobs/1/return")
         self.assertEqual(self.owner.get(link).status_code, 410)
         self.assertNotIn("Mia", self.owner.get(link).get_data(as_text=True))
-        self.assertNotIn("Tag #1", self.browser.get("/").get_data(as_text=True))
-        self.assertIn("Tag #1", self.browser.get("/history").get_data(as_text=True))
+        self.assertNotIn("Auftrag #1", self.browser.get("/").get_data(as_text=True))
+        self.assertIn("Auftrag #1", self.browser.get("/history").get_data(as_text=True))
         self.assertEqual(self.owner.get(other_link).status_code, 200)
 
     def set_price(self, name, price, number=None):
@@ -115,23 +116,23 @@ class StringingWorkflowTest(unittest.TestCase):
         self.sign_in()
         self.assertEqual(self.set_price("String A", "17.50").status_code, 200)
         self.assertEqual(self.set_price("String B", "21.00").status_code, 200)
-        for option, amount in (("1", "€17.50"), ("2", "€21.00")):
+        for option, amount in (("1", "17,50\u00a0€"), ("2", "21,00\u00a0€")):
             job = self.add_job(string_id=option)
             self.assertIn(amount, job.get_data(as_text=True))
             child = self.add_job(string_id=option, child="1")
-            self.assertIn("€15.00", child.get_data(as_text=True))
+            self.assertIn("15,00\u00a0€", child.get_data(as_text=True))
         self.assertEqual(self.set_price("String A", "19.00", 1).status_code, 200)
-        self.assertIn("€17.50", self.browser.get("/jobs/1").get_data(as_text=True))
-        self.assertIn("€19.00", self.add_job(string_id="1").get_data(as_text=True))
+        self.assertIn("17,50\u00a0€", self.browser.get("/jobs/1").get_data(as_text=True))
+        self.assertIn("19,00\u00a0€", self.add_job(string_id="1").get_data(as_text=True))
 
         edit = self.browser.get("/jobs/1/edit")
         updated = self.submit(self.browser, edit, "/jobs/1/edit", {
             "first_name": "Mia", "last_name": "Meyer", "string_id": "1",
             "tension": "10.5 kg", "charge": "18.25",
         })
-        self.assertIn("€18.25", updated.get_data(as_text=True))
+        self.assertIn("18,25\u00a0€", updated.get_data(as_text=True))
         self.assertIn("10.5 kg", updated.get_data(as_text=True))
-        self.assertIn("€18.25", self.browser.get("/jobs/1").get_data(as_text=True))
+        self.assertIn("18,25\u00a0€", self.browser.get("/jobs/1").get_data(as_text=True))
 
     def test_purchase_totals_follow_calendar_month_and_year(self):
         from datetime import datetime, timezone
@@ -153,13 +154,14 @@ class StringingWorkflowTest(unittest.TestCase):
         all_time = self.browser.get("/purchases").get_data(as_text=True)
         year = self.browser.get("/purchases?period=year").get_data(as_text=True)
         month = self.browser.get("/purchases?period=month").get_data(as_text=True)
-        self.assertIn("€146.65", all_time)
+        self.assertIn("146,65\u00a0€", all_time)
         self.assertIn("Last year", all_time)
-        self.assertIn("€66.65", year)
+        self.assertIn("66,65\u00a0€", year)
         self.assertNotIn("Last year", year)
         self.assertIn("Last month", year)
-        self.assertIn("€24.10", month)
+        self.assertIn("24,10\u00a0€", month)
         self.assertIn("December purchase", month)
+        self.assertIn(">01.12.2026</time>", month)
         self.assertNotIn("Last month", month)
 
     def test_price_form_can_add_after_invalid_edit_without_overwriting_a_string(self):
@@ -168,7 +170,7 @@ class StringingWorkflowTest(unittest.TestCase):
         self.add_job(string_id="1")
         invalid = self.set_price("Original", "invalid", 1)
         self.assertEqual(invalid.status_code, 400)
-        add_section = invalid.get_data(as_text=True).split("<h2>Add a string</h2>", 1)[1]
+        add_section = invalid.get_data(as_text=True).split("<h2>Saite hinzufügen</h2>", 1)[1]
         form_opening = re.search(r"<form[^>]+>", add_section)[0]
         action = re.search(r'action="([^"]+)"', form_opening)
         self.assertIsNotNone(action)
@@ -182,7 +184,7 @@ class StringingWorkflowTest(unittest.TestCase):
         self.assertNotIn("Renamed", page)
         job = self.browser.get("/jobs/1").get_data(as_text=True)
         self.assertIn("Original", job)
-        self.assertIn("€20.00", job)
+        self.assertIn("20,00\u00a0€", job)
 
     def test_interrupted_pickup_notification_can_be_reconciled_without_automatic_resend(self):
         from datetime import datetime, timedelta, timezone
@@ -204,7 +206,7 @@ class StringingWorkflowTest(unittest.TestCase):
         now += timedelta(minutes=10)
         runner = self.app.test_cli_runner()
         self.assertEqual(runner.invoke(args=["deliver-pickup-email"]).exit_code, 0)
-        self.assertIn("delivery is unconfirmed", self.browser.get("/jobs/1").get_data(as_text=True))
+        self.assertIn("Der Versand der Abholbenachrichtigung ist unbestätigt.", self.browser.get("/jobs/1").get_data(as_text=True))
         self.assertEqual(self.deliveries, [])
         self.assertEqual(runner.invoke(args=["deliver-pickup-email", "--retry-unconfirmed", "1"]).exit_code, 0)
         runner.invoke(args=["deliver-pickup-email", "--retry-unconfirmed", "1"])
@@ -218,26 +220,26 @@ class StringingWorkflowTest(unittest.TestCase):
         fields = {"first_name": "Mia", "last_name": "Meyer", "string_id": "1"}
         stale = self.submit(self.browser, intake, "/jobs/new", {**fields, "shown_price": "17.50"})
         self.assertEqual(stale.status_code, 400)
-        self.assertIn("The suggested charge changed.", stale.get_data(as_text=True))
-        self.assertNotIn("Tag #1", self.browser.get("/").get_data(as_text=True))
+        self.assertIn("Der vorgeschlagene Betrag hat sich geändert.", stale.get_data(as_text=True))
+        self.assertNotIn("Auftrag #1", self.browser.get("/").get_data(as_text=True))
         fresh = self.submit(self.browser, stale, "/jobs/new", {**fields, "shown_price": "19.00"})
-        self.assertIn("€19.00", fresh.get_data(as_text=True))
+        self.assertIn("19,00\u00a0€", fresh.get_data(as_text=True))
 
     def test_repeated_intake_and_purchase_submissions_are_recorded_once(self):
         self.sign_in()
         intake = self.browser.get("/jobs/new")
         fields = {"first_name": "Mia", "last_name": "Meyer"}
-        self.assertIn("Tag #1", self.submit(self.browser, intake, "/jobs/new", fields).get_data(as_text=True))
-        self.assertIn("Tag #1", self.submit(self.browser, intake, "/jobs/new", fields).get_data(as_text=True))
-        self.assertNotIn("Tag #2", self.browser.get("/").get_data(as_text=True))
-        self.assertIn("Tag #2", self.add_job().get_data(as_text=True))
+        self.assertIn("Auftrag #1", self.submit(self.browser, intake, "/jobs/new", fields).get_data(as_text=True))
+        self.assertIn("Auftrag #1", self.submit(self.browser, intake, "/jobs/new", fields).get_data(as_text=True))
+        self.assertNotIn("Auftrag #2", self.browser.get("/").get_data(as_text=True))
+        self.assertIn("Auftrag #2", self.add_job().get_data(as_text=True))
 
         purchase = self.browser.get("/purchases")
         spending = {"date": "2026-12-01", "amount": "24.50"}
         self.submit(self.browser, purchase, "/purchases", spending)
         replay = self.submit(self.browser, purchase, "/purchases", spending)
-        self.assertIn("€24.50", replay.get_data(as_text=True))
-        self.assertNotIn("€49.00", replay.get_data(as_text=True))
+        self.assertIn("24,50\u00a0€", replay.get_data(as_text=True))
+        self.assertNotIn("49,00\u00a0€", replay.get_data(as_text=True))
 
     def test_stringing_history_counts_completed_rackets_per_owner(self):
         from datetime import datetime, timezone
@@ -259,19 +261,19 @@ class StringingWorkflowTest(unittest.TestCase):
         self.browser = create_app(dict(self.app.config)).test_client()
         self.sign_in()
         history = self.browser.get("/history").get_data(as_text=True)
-        self.assertRegex(history, r"(?i)éva meyer</span>\s*<strong>2 rackets")
-        self.assertRegex(history, r"Éva Schmidt</span>\s*<strong>1 racket")
-        self.assertIn("Tag #1", history)
-        self.assertIn("Tag #2", history)
+        self.assertRegex(history, r"(?i)éva meyer</span>\s*<strong>2 Schläger")
+        self.assertRegex(history, r"Éva Schmidt</span>\s*<strong>1 Schläger")
+        self.assertIn("Auftrag #1", history)
+        self.assertIn("Auftrag #2", history)
         self.assertIn("11 kg", history)
-        self.assertIn("€18.50", history)
+        self.assertIn("18,50\u00a0€", history)
         self.assertNotIn("Ongoing Job", history)
 
         month = self.browser.get("/history?period=month").get_data(as_text=True)
-        self.assertNotIn("Tag #1", month)
-        self.assertIn("Tag #2", month)
-        self.assertIn("Tag #3", month)
-        self.assertRegex(month, r"(?i)éva meyer</span>\s*<strong>1 racket")
+        self.assertNotIn("Auftrag #1", month)
+        self.assertIn("Auftrag #2", month)
+        self.assertIn("Auftrag #3", month)
+        self.assertRegex(month, r"(?i)éva meyer</span>\s*<strong>1 Schläger")
 
     def test_income_uses_recorded_charges_and_pickup_dates(self):
         from datetime import datetime, timezone
@@ -301,23 +303,23 @@ class StringingWorkflowTest(unittest.TestCase):
         })
 
         all_time = self.browser.get("/purchases").get_data(as_text=True)
-        self.assertIn("€29.80", all_time)
-        self.assertIn("€17.55", all_time)
+        self.assertIn("29,80\u00a0€", all_time)
+        self.assertIn("17,55\u00a0€", all_time)
         self.assertNotIn("Waiting Owner", all_time)
         self.assertIn("Unpriced Owner", all_time)
-        self.assertIn("Charge missing", all_time)
+        self.assertIn("Betrag fehlt", all_time)
         for period in ("month", "year"):
             report = self.browser.get(f"/purchases?period={period}").get_data(as_text=True)
-            self.assertIn("€12.25", report)
-            self.assertIn("€16.00", report)
-            self.assertIn("-€3.75", report)
-            self.assertNotIn("€17.55", report)
+            self.assertIn("12,25\u00a0€", report)
+            self.assertIn("16,00\u00a0€", report)
+            self.assertIn("-3,75\u00a0€", report)
+            self.assertNotIn("17,55\u00a0€", report)
 
         detail = self.browser.get("/jobs/4")
         self.submit(self.browser, detail, "/jobs/4/charge", {"charge": "5.00"})
         updated = self.browser.get("/purchases?period=month").get_data(as_text=True)
-        self.assertIn("€17.25", updated)
-        self.assertNotIn("Charge missing", updated)
+        self.assertIn("17,25\u00a0€", updated)
+        self.assertNotIn("Betrag fehlt", updated)
         self.assertEqual(self.submit(
             self.browser, detail, "/jobs/4/charge", {"charge": "9.50"}
         ).status_code, 409)

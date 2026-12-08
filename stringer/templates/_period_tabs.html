@@ -1,6 +1,6 @@
 {% macro period_tabs(endpoint, period, label) -%}
 <nav class="tabs" aria-label="{{ label }}">
-  {% for key, text in [('all', 'All time'), ('year', 'This year'), ('month', 'This month')] %}
+  {% for key, text in [('all', 'Gesamt'), ('year', 'Dieses Jahr'), ('month', 'Dieser Monat')] %}
   <a href="{{ url_for(endpoint, period=key if key != 'all' else none) }}" {% if period == key %}aria-current="page"{% endif %}>{{ text }}</a>
   {% endfor %}
 </nav>

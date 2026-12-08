@@ -1,17 +1,17 @@
 {% extends 'base.html' %}
 {% from '_job_list.html' import job_list %}
-{% block title %}Queue · Stringer{% endblock %}
+{% block title %}Aufträge · Stringer{% endblock %}
 {% block content %}
 <div class="page-heading">
-  <h1>Stringing queue</h1>
-  <a class="button" href="{{ url_for('jobs.new') }}">＋ Receive racket</a>
+  <h1>Besaitungsaufträge</h1>
+  <a class="button" href="{{ url_for('jobs.new') }}">＋ Schläger annehmen</a>
 </div>
 <section class="panel queue-section" aria-labelledby="to-string">
-  <h2 id="to-string">To string <span class="count">{{ received | length }}</span></h2>
-  {{ job_list(received, 'No rackets waiting to be strung.') }}
+  <h2 id="to-string">Zu besaiten <span class="count">{{ received | length }}</span></h2>
+  {{ job_list(received, 'Keine Schläger warten auf eine Besaitung.') }}
 </section>
 <section class="panel queue-section" aria-labelledby="ready">
-  <h2 id="ready">Ready for pickup <span class="count">{{ ready | length }}</span></h2>
-  {{ job_list(ready, 'No rackets waiting for pickup.') }}
+  <h2 id="ready">Abholbereit <span class="count">{{ ready | length }}</span></h2>
+  {{ job_list(ready, 'Keine Schläger warten auf die Abholung.') }}
 </section>
 {% endblock %}

@@ -39,9 +39,9 @@ if (copyLink instanceof HTMLButtonElement && copyResult instanceof HTMLOutputEle
     const link = copyLink.dataset.copyLink ?? "";
     try {
       await navigator.clipboard.writeText(link);
-      copyResult.textContent = "Link copied.";
+      copyResult.textContent = "Link kopiert.";
     } catch {
-      copyResult.textContent = "Select and copy this link: " + link;
+      copyResult.textContent = "Markiere und kopiere den Link. " + link;
     }
   });
 }
@@ -54,13 +54,14 @@ if (priceForm instanceof HTMLFormElement) {
   const shownPrice = priceForm.querySelector("input[name=shown_price]");
   if (string instanceof HTMLSelectElement && child instanceof HTMLInputElement &&
       suggestion instanceof HTMLOutputElement && shownPrice instanceof HTMLInputElement) {
+    const euros = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
     const updateSuggestion = () => {
       const original = string.value === priceForm.dataset.originalString &&
         Number(child.checked).toString() === priceForm.dataset.originalChild;
       const price = original ? priceForm.dataset.originalPrice :
         child.checked ? (Number(priceForm.dataset.kidsPrice) / 100).toFixed(2) :
         string.selectedOptions[0]?.dataset.price;
-      suggestion.value = price ? "€" + price : "Open";
+      suggestion.value = price ? euros.format(Number(price)) : "Offen";
       shownPrice.value = price || "open";
     };
     priceForm.addEventListener("change", updateSuggestion);

@@ -15,16 +15,18 @@ finance = Blueprint("finance", __name__)
 def parse_cents(value: str) -> int:
     amount = value.strip().replace(",", ".")
     if not re.fullmatch(r"[0-9]{1,7}(?:\.[0-9]{1,2})?", amount):
-        raise ValueError("Enter an amount in euros with up to two decimal places.")
+        raise ValueError("Gib einen Eurobetrag mit höchstens zwei Nachkommastellen ein.")
     euros, _, fraction = amount.partition(".")
     return int(euros) * 100 + int(fraction.ljust(2, "0"))
 
 
 def euro(cents: int | None) -> str:
     if cents is None:
-        return "Open"
+        return "Offen"
     sign = "-" if cents < 0 else ""
-    return f"{sign}€{decimal_euros(abs(cents))}"
+    whole, fraction = divmod(abs(cents), 100)
+    grouped = f"{whole:,}".replace(",", ".")
+    return f"{sign}{grouped},{fraction:02d}\u00a0€"
 
 
 def decimal_euros(cents: int | None) -> str:
@@ -46,7 +48,7 @@ def prices(number: int | None = None) -> Any:
         name = request.form.get("name", "").strip()
         try:
             if number is None and not 0 < len(name) <= 80:
-                raise ValueError("Enter a string name of up to 80 characters.")
+                raise ValueError("Gib einen Namen für die Saite mit höchstens 80 Zeichen ein.")
             cents = parse_cents(request.form.get("price", ""))
             with write() as connection:
                 if number is None:
@@ -60,9 +62,9 @@ def prices(number: int | None = None) -> Any:
         except ValueError as invalid:
             error = str(invalid)
         except sqlite3.IntegrityError:
-            error = "A string with that name already exists."
+            error = "Eine Saite mit diesem Namen gibt es bereits."
         else:
-            flash("String price saved.")
+            flash("Besaitungspreis gespeichert.")
             return redirect(url_for(".prices"), code=303)
     return render_template(
         "prices.html", prices=string_prices(), error=error, edited=number, values=request.form,
@@ -81,14 +83,14 @@ def purchases() -> Any:
             if parsed_date.isoformat() != purchase_date:
                 raise ValueError
         except ValueError:
-            error = "Enter the purchase date."
+            error = "Gib das Kaufdatum ein."
         else:
             try:
                 submission = read_submission_key()
                 amount = parse_cents(request.form.get("amount", ""))
                 note = request.form.get("note", "").strip()
                 if len(note) > 250:
-                    raise ValueError("Use up to 250 characters for the note.")
+                    raise ValueError("Die Notiz darf höchstens 250 Zeichen lang sein.")
                 with write() as connection:
                     connection.execute(
                         """
@@ -100,7 +102,7 @@ def purchases() -> Any:
             except ValueError as invalid:
                 error = str(invalid)
             else:
-                flash("Purchase saved.")
+                flash("Kauf gespeichert.")
                 return redirect(url_for(".purchases", period=period.key if period.key != "all" else None), code=303)
     records = db().execute("""
         SELECT * FROM purchases
