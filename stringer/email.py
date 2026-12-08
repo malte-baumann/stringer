@@ -67,10 +67,10 @@ def deliver(number: int, *, eligible: str = "queued") -> str | None:
     message = EmailMessage()
     message["From"] = config["MAIL_FROM"]
     message["To"] = subscription["email"]
-    message["Subject"] = "Your racket is ready for pickup"
+    message["Subject"] = "Dein Schläger ist fertig bespannt."
     message["Date"] = formatdate(localtime=False, usegmt=True)
     message["Message-ID"] = f"<pickup-{token}@{hostname}>"
-    message.set_content(f"Ready for pickup\n\nYour racket has been strung.\n\n{owner_url(token)}\n")
+    message.set_content(f"Dein Schläger ist fertig bespannt. Im nächsten Training bringe ich den Schläger mit. \n\nDu hast es eilig? Melde dich bei mir, dann kannst du ihn auch bei mir abholen.\n\n{owner_url(token)}\n")
 
     state = "sent"
     try:
