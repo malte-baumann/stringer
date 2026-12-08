@@ -8,6 +8,19 @@
     <p class="owner-name">{{ first_name }}</p>
     <h1>{{ status }}</h1>
   </div>
+  {% if unpaid %}
+  <div class="stack">
+    <h2>Zahlung</h2>
+    {% if paypal_url %}
+    <div class="actions">
+      <a class="button secondary" href="{{ paypal_url }}" rel="noreferrer">Mit PayPal bezahlen</a>
+    </div>
+    {% endif %}
+    <p>Alternativ per Wero oder in Bar</p>
+  </div>
+  {% else %}
+  <span class="badge ready">bezahlt</span>
+  {% endif %}
   {% if can_subscribe %}
   <form method="post" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

@@ -40,6 +40,7 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         SECRET_KEY=os.environ.get("STRINGER_SECRET_KEY"),
         PASSWORD_HASH=os.environ.get("STRINGER_PASSWORD_HASH"),
         PUBLIC_ORIGIN=os.environ.get("STRINGER_PUBLIC_ORIGIN", "http://localhost:5000"),
+        PAYPAL_USERNAME=os.environ.get("PAYPAL_USERNAME"),
         SESSION_COOKIE_SECURE=True,
         SESSION_COOKIE_SAMESITE="Lax",
         MAX_CONTENT_LENGTH=16_384,
@@ -57,6 +58,10 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
     )
     if config:
         app.config.update(config)
+    paypal_username = (app.config["PAYPAL_USERNAME"] or "").strip()
+    if paypal_username and not re.fullmatch(r"[a-zA-Z0-9]{1,20}", paypal_username):
+        raise RuntimeError("PAYPAL_USERNAME must be the PayPal.Me handle (up to 20 letters or digits).")
+    app.config["PAYPAL_USERNAME"] = paypal_username
     if not app.config["SECRET_KEY"] or not app.config["PASSWORD_HASH"]:
         raise RuntimeError("Set STRINGER_SECRET_KEY and STRINGER_PASSWORD_HASH.")
     public = urlsplit(app.config["PUBLIC_ORIGIN"])

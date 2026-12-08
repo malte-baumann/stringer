@@ -5,9 +5,10 @@ from pathlib import Path
 
 from flask import current_app, g
 
-JOB_DETAILS = """
+JOB_CHARGE = "COALESCE(jobs.override_cents, jobs.suggested_cents)"
+JOB_DETAILS = f"""
     SELECT jobs.*, strings.name AS string_name,
-           COALESCE(jobs.override_cents, jobs.suggested_cents) AS charge_cents
+           {JOB_CHARGE} AS charge_cents
     FROM jobs LEFT JOIN strings ON strings.id = jobs.string_id
 """
 

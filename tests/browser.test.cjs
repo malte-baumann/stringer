@@ -20,6 +20,7 @@ app = create_app({
     "SECRET_KEY": "browser-test-key",
     "PASSWORD_HASH": generate_password_hash("test-password"),
     "PUBLIC_ORIGIN": "http://127.0.0.1",
+    "PAYPAL_USERNAME": "ClubStringer",
     "LOCAL_MAIL_DIRECTORY": work / "mail",
     "SMTP_HOST": None,
 })
@@ -88,6 +89,11 @@ test("phone intake, pricing, QR signup, pickup email and link expiry", { timeout
   const ownerUrl = await page.getByRole("link", { name: "Statusseite öffnen" }).getAttribute("href");
   await owner.goto(ownerUrl);
   await owner.getByRole("heading", { name: "Angenommen", exact: true }).waitFor();
+  const paypal = owner.getByRole("link", { name: "Mit PayPal bezahlen" });
+  const alternative = owner.getByText("Alternativ per Wero oder in Bar", { exact: true });
+  assert.equal(await paypal.getAttribute("href"), "https://paypal.me/ClubStringer/15.00");
+  await alternative.waitFor();
+  assert.equal(await owner.getByRole("link", { name: /Wero/ }).count(), 0);
   assert.equal(await owner.getByText("PrivateSurname").count(), 0);
   await owner.getByLabel("E-Mail-Adresse für die Abholbenachrichtigung").fill("mia@example.com");
   await owner.getByRole("button", { name: "Mich benachrichtigen" }).click();
@@ -103,6 +109,10 @@ test("phone intake, pricing, QR signup, pickup email and link expiry", { timeout
   assert.equal(await markReturned.isDisabled(), true);
   await page.getByRole("button", { name: "Als bezahlt markieren" }).click();
   await page.getByText("Bezahlt", { exact: true }).waitFor();
+  await owner.reload();
+  await owner.getByText("bezahlt", { exact: true }).waitFor();
+  assert.equal(await paypal.count(), 0);
+  assert.equal(await alternative.count(), 0);
   assert.equal(await markReturned.isEnabled(), true);
   await markReturned.click();
   await page.getByText("Abgeholt", { exact: true }).first().waitFor();

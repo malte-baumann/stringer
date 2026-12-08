@@ -10,7 +10,7 @@ from flask import Blueprint, Response, abort, current_app, flash, redirect, rend
 from werkzeug.wrappers import Response as WerkzeugResponse
 
 from . import private, read_submission_key
-from .db import JOB_DETAILS, db, write
+from .db import JOB_CHARGE, JOB_DETAILS, db, write
 from .email import deliver, owner_url
 from .finances import decimal_euros, parse_cents, string_prices
 from .qr import qr_svg
@@ -266,8 +266,9 @@ def mark_returned(number: int) -> WerkzeugResponse:
 
 @jobs.route("/owner/<token>", methods=["GET", "POST"])
 def owner(token: str) -> Any:
-    job = db().execute("""
-        SELECT id, first_name, status FROM jobs WHERE owner_token = ?
+    job = db().execute(f"""
+        SELECT id, first_name, status, paid_at, {JOB_CHARGE} AS charge_cents
+        FROM jobs WHERE owner_token = ?
     """, (token,)).fetchone()
     if job is None or job["status"] == "returned":
         return render_template("owner.html", public_page=True), 410 if job else 404
@@ -287,9 +288,15 @@ def owner(token: str) -> Any:
     subscription = db().execute(
         "SELECT 1 FROM pickup_notifications WHERE job_id = ?", (job["id"],)
     ).fetchone()
+    unpaid = job["paid_at"] is None
+    amount = job["charge_cents"]
+    paypal_username = current_app.config["PAYPAL_USERNAME"]
+    paypal_url = None
+    if unpaid and paypal_username and amount is not None and amount > 0:
+        paypal_url = f"https://paypal.me/{paypal_username}/{decimal_euros(amount)}"
     return render_template(
         "owner.html", first_name=job["first_name"], status=STATUS[job["status"]],
         can_subscribe=job["status"] == "received" and subscription is None,
         subscribed=job["status"] == "received" and subscription is not None,
-        public_page=True, error=error,
+        public_page=True, error=error, unpaid=unpaid, paypal_url=paypal_url,
     ), 400 if error else 200

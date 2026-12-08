@@ -28,11 +28,14 @@ Use a production WSGI server with HTTPS in front of it. Set these environment va
 | `STRINGER_PASSWORD_HASH` | The generated hash of the stringer’s password. |
 | `STRINGER_DATABASE` | Path to the SQLite file on a writable persistent volume. |
 | `STRINGER_TIMEZONE` | Calendar and display time zone. Defaults to `Europe/Berlin`. |
+| `PAYPAL_USERNAME` | Optional PayPal.Me handle for unpaid rackets. Enter the handle on its own, for example `ClubStringer`. |
 | `STRINGER_SMTP_HOST` | SMTP server hostname. |
 | `STRINGER_SMTP_MODE` | `starttls` by default, or `ssl` for implicit TLS. |
 | `STRINGER_SMTP_PORT` | Defaults to `587`. Set the port your SMTP service expects. |
 | `STRINGER_SMTP_USER`, `STRINGER_SMTP_PASSWORD` | Credentials for SMTP, when required. |
 | `STRINGER_MAIL_FROM` | The sender address authorized by your SMTP service. |
+
+Set `PAYPAL_USERNAME` as a runtime variable in Coolify. Unpaid rackets with a positive charge get a link such as `https://paypal.me/ClubStringer/15.00`. Set EUR as the default currency in PayPal so the amount is requested in euros. Unpaid rackets also show that Wero or cash is an option. [PayPal.Me help](https://www.paypal.com/uk/cshelp/article/what-is-paypalme-help432)
 
 Keep a backup of the SQLite database and rate-limit sign-in attempts at the HTTPS proxy. A ready transition queues its email and attempts delivery. If delivery was interrupted before an attempt began, `flask --app stringer deliver-pickup-email` processes the queued messages. After resolving an explicit SMTP rejection, use `flask --app stringer deliver-pickup-email --retry-failed`. The delivery command also marks attempts interrupted for more than five minutes as unconfirmed. Verify the provider did not accept the email before running `flask --app stringer deliver-pickup-email --retry-unconfirmed JOB`. Use the job number in place of `JOB`. The private job page shows the email status.
 

@@ -133,7 +133,7 @@ class StringingWorkflowTest(unittest.TestCase):
 
         paid = self.submit(self.browser, ready, "/jobs/2/pay")
         self.assertIn(">Bezahlt<", paid.get_data(as_text=True))
-        self.assertNotIn(">Bezahlt<", self.owner.get(link).get_data(as_text=True))
+        self.assertIn(">bezahlt<", self.owner.get(link).get_data(as_text=True))
         self.assertEqual(self.submit(self.browser, ready, "/jobs/2/pay").status_code, 200)
         self.assertEqual(self.submit(self.browser, paid, "/jobs/2/return").status_code, 200)
         self.assertEqual(self.submit(self.browser, paid, "/jobs/2/pay").status_code, 409)
@@ -158,6 +158,52 @@ class StringingWorkflowTest(unittest.TestCase):
         job = self.browser.get("/jobs/1").get_data(as_text=True)
         self.assertIn("Zahlung nicht erfasst", job)
         self.assertNotIn("Als bezahlt markieren", job)
+
+    def test_owner_paypal_link_uses_final_charge_and_stays_visible_until_paid(self):
+        import os
+        from unittest.mock import patch
+
+        self.sign_in()
+        self.set_price("String A", "20,00")
+        job = self.add_job(string_id="1", charge="18,50")
+        link = self.owner_link(job)
+        config = {key: value for key, value in self.app.config.items() if key != "PAYPAL_USERNAME"}
+        alternative = "Alternativ per Wero oder in Bar"
+
+        with patch.dict(os.environ, {"PAYPAL_USERNAME": ""}):
+            without_paypal = create_app(config).test_client()
+        page = without_paypal.get(link).get_data(as_text=True)
+        self.assertNotIn("Mit PayPal bezahlen", page)
+        self.assertIn(alternative, page)
+
+        with patch.dict(os.environ, {"PAYPAL_USERNAME": "ClubStringer"}):
+            owner = create_app(config).test_client()
+        for job_without_amount in (self.add_job(), self.add_job(charge="0")):
+            page = owner.get(self.owner_link(job_without_amount)).get_data(as_text=True)
+            self.assertNotIn("Mit PayPal bezahlen", page)
+            self.assertIn(alternative, page)
+
+        received = owner.get(link).get_data(as_text=True)
+        self.assertNotIn(">bezahlt<", received)
+        self.assertIn('href="https://paypal.me/ClubStringer/18.50"', received)
+        self.assertIn(alternative, received)
+        self.assertNotIn("Mit Wero bezahlen", received)
+        self.submit(self.browser, job, "/jobs/1/ready")
+        self.assertIn("Mit PayPal bezahlen", owner.get(link).get_data(as_text=True))
+        self.submit(self.browser, job, "/jobs/1/pay")
+        paid = owner.get(link).get_data(as_text=True)
+        self.assertIn(">bezahlt<", paid)
+        self.assertNotIn("Mit PayPal bezahlen", paid)
+        self.assertNotIn(alternative, paid)
+        self.submit(self.browser, job, "/jobs/1/return")
+        expired = owner.get(link)
+        self.assertEqual(expired.status_code, 410)
+        self.assertNotIn(">bezahlt<", expired.get_data(as_text=True))
+        self.assertNotIn("Mit PayPal bezahlen", expired.get_data(as_text=True))
+
+    def test_paypal_username_must_be_a_handle(self):
+        with self.assertRaisesRegex(RuntimeError, "PAYPAL_USERNAME"):
+            create_app(dict(self.app.config, PAYPAL_USERNAME="https://paypal.me/ClubStringer"))
 
     def set_price(self, name, price, number=None):
         action = "/prices" if number is None else f"/prices/{number}"
