@@ -60,7 +60,7 @@ class StringingWorkflowTest(unittest.TestCase):
         self.assertLess(queue.index("Auftrag #3"), queue.index("Auftrag #1"))
         self.assertIn("Mia Meyer", queue)
         self.assertIn("11 kg", queue)
-        self.assertIn("10,5 kg", queue)
+        self.assertIn("10,5 Kg", queue)
         self.assertNotIn("11 kg kg", queue)
         self.assertIn("Besaitungshärte offen", queue)
         self.assertIn("Mia Meyer", self.browser.get("/jobs/new").get_data(as_text=True))
@@ -188,6 +188,41 @@ class StringingWorkflowTest(unittest.TestCase):
         job = self.browser.get("/jobs/1").get_data(as_text=True)
         self.assertIn("Original", job)
         self.assertIn("20,00\u00a0€", job)
+
+    def test_edit_purchase_updates_amount_and_note_in_the_selected_period(self):
+        from datetime import datetime, timezone
+
+        self.app.config["NOW"] = lambda: datetime(2026, 12, 8, tzinfo=timezone.utc)
+        self.sign_in()
+        report = self.browser.get("/purchases?period=month")
+        self.submit(self.browser, report, "/purchases?period=month", {
+            "date": "2026-12-01", "amount": "18,50", "note": "Alte Notiz",
+        })
+
+        edit_url = "/purchases/1/edit?period=month"
+        self.assertIn(edit_url, self.browser.get("/purchases?period=month").get_data(as_text=True))
+        edit = self.browser.get(edit_url)
+        self.assertIn('value="18,50"', edit.get_data(as_text=True))
+        self.assertIn("Alte Notiz", edit.get_data(as_text=True))
+        self.assertEqual(self.owner.get(edit_url).status_code, 303)
+
+        for fields in ({"amount": "-1", "note": "Neu"}, {"amount": "22,75", "note": "x" * 251}):
+            self.assertEqual(self.submit(self.browser, edit, edit_url, fields).status_code, 400)
+        self.assertIn("18,50\u00a0€", self.browser.get("/purchases").get_data(as_text=True))
+
+        saved = self.submit(self.browser, edit, edit_url, {
+            "date": "2025-01-01", "amount": "22,75", "note": "Neue Notiz",
+        }, follow=False)
+        self.assertEqual(saved.location, "/purchases?period=month")
+        updated = self.browser.get(saved.location).get_data(as_text=True)
+        self.assertIn("22,75\u00a0€", updated)
+        self.assertIn("-22,75\u00a0€", updated)
+        self.assertIn("Neue Notiz", updated)
+        self.assertIn(">01.12.2026</time>", updated)
+        self.assertNotIn("Alte Notiz", updated)
+
+        self.submit(self.browser, self.browser.get(edit_url), edit_url, {"amount": "22,75", "note": ""})
+        self.assertNotIn("Neue Notiz", self.browser.get("/purchases").get_data(as_text=True))
 
     def test_interrupted_pickup_notification_can_be_reconciled_without_automatic_resend(self):
         from datetime import datetime, timedelta, timezone

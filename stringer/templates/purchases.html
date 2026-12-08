@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% from '_period_tabs.html' import period_tabs %}
+{% from '_purchase_fields.html' import purchase_fields %}
 {% block title %}Finanzen · Stringer{% endblock %}
 {% block content %}
 <div class="page-heading report-heading">
@@ -42,8 +43,14 @@
       {% if purchases %}
       <ul class="purchase-list report-list">
         {% for purchase in purchases %}
-        <li><div><time datetime="{{ purchase.purchased_on }}">{{ purchase.purchased_on | local_date }}</time>{% if purchase.note %}<p>{{ purchase.note }}</p>{% endif %}</div>
-          <strong>{{ purchase.amount_cents | euro }}</strong></li>
+        <li>
+          <div>
+            <time datetime="{{ purchase.purchased_on }}">{{ purchase.purchased_on | local_date }}</time>
+            {% if purchase.note %}<p>{{ purchase.note }}</p>{% endif %}
+            <p><a class="quiet-link" href="{{ url_for('finance.edit_purchase', number=purchase.id, period=period if period != 'all' else none) }}">Bearbeiten</a></p>
+          </div>
+          <strong>{{ purchase.amount_cents | euro }}</strong>
+        </li>
         {% endfor %}
       </ul>
       {% else %}
@@ -58,8 +65,7 @@
       <input type="hidden" name="submission_key" value="{{ submission_field() }}">
       {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
       <label>Datum<input type="date" name="date" value="{{ values.get('date', today) }}" required></label>
-      <label>Gezahlter Betrag (€)<input name="amount" inputmode="decimal" maxlength="10" value="{{ values.get('amount', '') }}" required></label>
-      <label>Notiz <span class="optional">(optional)</span><textarea name="note" rows="2" maxlength="250">{{ values.get('note', '') }}</textarea></label>
+      {{ purchase_fields(values.get('amount', ''), values.get('note', '')) }}
       <button class="button" type="submit">Kauf speichern</button>
     </form>
   </section>

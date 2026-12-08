@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% from '_purchase_fields.html' import purchase_fields %}
+{% block title %}Kauf bearbeiten · Stringer{% endblock %}
+{% block layout %}narrow{% endblock %}
+{% block content %}
+<a class="back" href="{{ return_url }}">← Finanzen</a>
+<h1>Kauf bearbeiten</h1>
+<form method="post" class="panel stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p class="muted">Kauf vom <time datetime="{{ purchase.purchased_on }}">{{ purchase.purchased_on | local_date }}</time></p>
+  {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+  {{ purchase_fields(amount, note) }}
+  <button class="button" type="submit">Änderungen speichern</button>
+</form>
+{% endblock %}

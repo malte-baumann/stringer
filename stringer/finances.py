@@ -39,6 +39,14 @@ def string_prices() -> list[sqlite3.Row]:
     return db().execute("SELECT * FROM strings ORDER BY name").fetchall()
 
 
+def read_purchase_amount_and_note() -> tuple[int, str]:
+    amount = parse_cents(request.form.get("amount", ""))
+    note = request.form.get("note", "").strip()
+    if len(note) > 250:
+        raise ValueError("Die Notiz darf höchstens 250 Zeichen lang sein.")
+    return amount, note
+
+
 @finance.route("/prices", methods=["GET", "POST"])
 @finance.route("/prices/<int:number>", methods=["POST"])
 @private
@@ -87,10 +95,7 @@ def purchases() -> Any:
         else:
             try:
                 submission = read_submission_key()
-                amount = parse_cents(request.form.get("amount", ""))
-                note = request.form.get("note", "").strip()
-                if len(note) > 250:
-                    raise ValueError("Die Notiz darf höchstens 250 Zeichen lang sein.")
+                amount, note = read_purchase_amount_and_note()
                 with write() as connection:
                     connection.execute(
                         """
@@ -120,4 +125,38 @@ def purchases() -> Any:
         "purchases.html", purchases=records, returned=returned, spending=spending,
         income=income, balance=income - spending, period=period.key,
         today=period.today.isoformat(), error=error, values=request.form,
+    ), 400 if error else 200
+
+
+@finance.route("/purchases/<int:number>/edit", methods=["GET", "POST"])
+@private
+def edit_purchase(number: int) -> Any:
+    period = reporting_period()
+    purchase = db().execute("SELECT * FROM purchases WHERE id = ?", (number,)).fetchone()
+    if purchase is None:
+        abort(404)
+    return_url = url_for(".purchases", period=period.key if period.key != "all" else None)
+    amount = decimal_euros(purchase["amount_cents"]).replace(".", ",")
+    note = purchase["note"]
+    error = None
+    if request.method == "POST":
+        amount = request.form.get("amount", "")
+        note = request.form.get("note", "")
+        try:
+            cents, clean_note = read_purchase_amount_and_note()
+        except ValueError as invalid:
+            error = str(invalid)
+        else:
+            with write() as connection:
+                updated = connection.execute(
+                    "UPDATE purchases SET amount_cents = ?, note = ? WHERE id = ?",
+                    (cents, clean_note, number),
+                ).rowcount
+                if not updated:
+                    abort(404)
+            flash("Kauf aktualisiert.")
+            return redirect(return_url, code=303)
+    return render_template(
+        "purchase_edit.html", purchase=purchase, amount=amount, note=note,
+        return_url=return_url, error=error,
     ), 400 if error else 200

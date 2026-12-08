@@ -118,6 +118,15 @@ test("phone intake, pricing, QR signup, pickup email and link expiry", { timeout
   await page.getByRole("heading", { name: "Einnahmen und Ausgaben" }).waitFor();
   await page.getByText("-9,90\u00a0€", { exact: true }).waitFor();
   await page.getByRole("link", { name: "Mia PrivateSurname" }).waitFor();
+  await page.getByRole("link", { name: "Bearbeiten", exact: true }).click();
+  await page.getByRole("heading", { name: "Kauf bearbeiten" }).waitFor();
+  assert.equal(await page.getByLabel("Gezahlter Betrag").inputValue(), "24,90");
+  await page.getByLabel("Gezahlter Betrag").fill("20,50");
+  await page.getByLabel("Notiz").fill("Neue Saitenrolle");
+  await page.getByRole("button", { name: "Änderungen speichern" }).click();
+  assert.equal(new URL(page.url()).searchParams.get("period"), "month");
+  assert.equal(await page.locator(".spend-total").textContent(), "20,50\u00a0€");
+  await page.getByText("Neue Saitenrolle", { exact: true }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 
   await page.getByRole("link", { name: "Verlauf" }).click();

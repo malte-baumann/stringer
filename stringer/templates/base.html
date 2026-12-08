@@ -18,7 +18,7 @@
       {% if session.get('signed_in') and not public_page %}
       <nav aria-label="Hauptnavigation">
         <a href="{{ url_for('jobs.queue') }}" {% if request.endpoint == 'jobs.queue' %}aria-current="page"{% endif %}>Aufträge</a>
-        <a href="{{ url_for('finance.purchases') }}" {% if request.endpoint == 'finance.purchases' %}aria-current="page"{% endif %}>Finanzen</a>
+        <a href="{{ url_for('finance.purchases') }}" {% if request.endpoint in ['finance.purchases', 'finance.edit_purchase'] %}aria-current="page"{% endif %}>Finanzen</a>
         <a href="{{ url_for('jobs.history') }}" {% if request.endpoint == 'jobs.history' %}aria-current="page"{% endif %}>Verlauf</a>
         <a href="{{ url_for('finance.prices') }}" {% if request.endpoint == 'finance.prices' %}aria-current="page"{% endif %}>Preise</a>
       </nav>

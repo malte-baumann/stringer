@@ -1,0 +1,4 @@
+{% macro purchase_fields(amount, note) -%}
+<label>Gezahlter Betrag (€)<input name="amount" inputmode="decimal" maxlength="10" value="{{ amount }}" required></label>
+<label>Notiz <span class="optional">(optional)</span><textarea name="note" rows="2" maxlength="250">{{ note }}</textarea></label>
+{%- endmacro %}
