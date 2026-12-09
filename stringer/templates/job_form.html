@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from '_racket_fields.html' import racket_fields %}
 {% block title %}{{ "Auftrag bearbeiten" if original else "Schläger annehmen" }} · Stringer{% endblock %}
 {% block layout %}narrow{% endblock %}
 {% block content %}
@@ -9,10 +10,7 @@
 <a class="back" href="{{ url_for('jobs.queue') }}">← Aufträge</a>
 <h1>Schläger annehmen</h1>
 {% endif %}
-<form method="post" class="panel stack" data-price-form data-kids-price="{{ kids_price }}"
-  data-original-string="{{ original.string_id or '' if original else '' }}"
-  data-original-child="{{ original.child if original else '' }}"
-  data-original-price="{{ original.suggested_cents | decimal_euros if original else '' }}">
+<form method="post" class="panel stack" data-price-form data-kids-price="{{ kids_price }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   {% if not original %}<input type="hidden" name="submission_key" value="{{ submission_field() }}">{% endif %}
   {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
@@ -25,28 +23,20 @@
       {% endfor %}
     </div>
   </div>
-  <div class="field-grid">
-    <label>Saite <span class="optional">(optional)</span>
-      <select name="string_id">
-        <option value="">Später auswählen</option>
-        {% for price in prices %}
-        <option value="{{ price.id }}" data-price="{{ price.adult_cents | decimal_euros }}" {% if values.get('string_id') | int == price.id %}selected{% endif %}>{{ price.name }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label>Besaitungshärte <span class="optional">(optional)</span><input name="tension" value="{{ values.get('tension', '') }}" maxlength="40" placeholder="z. B. 11 kg"></label>
+  <label class="check"><input type="checkbox" name="priority" value="1" {% if values.get('priority') %}checked{% endif %}>Auftrag priorisieren</label>
+  <div class="stack" data-rackets>
+    {% for racket in rackets %}
+    {{ racket_fields(racket, loop.index, prices, originals[loop.index0] if original else none, rackets | length > 1) }}
+    {% endfor %}
   </div>
-  <div class="field-grid checks">
-    <label class="check"><input type="checkbox" name="child" value="1" {% if values.get('child') %}checked{% endif %}>Kinderpreis</label>
-    <label class="check"><input type="checkbox" name="priority" value="1" {% if values.get('priority') %}checked{% endif %}>Priorität</label>
+  {% if not original %}
+  <input type="hidden" name="racket_count" value="{{ rackets | length }}" data-max-rackets="{{ max_rackets }}">
+  <template data-new-racket>{{ racket_fields({}, 1, prices) }}</template>
+  <div class="actions">
+    <button class="button secondary" type="button" data-add-racket hidden>Weiteren Schläger hinzufügen</button>
+    <button class="text-button racket-remove" type="button" data-remove-racket hidden>Letzten Schläger entfernen</button>
   </div>
-  <input type="hidden" name="shown_price" value="">
-  <div class="field-grid price-preview">
-    <div><p class="muted">Vorgeschlagener Betrag</p><output data-suggested-charge aria-live="polite">{{ original.suggested_cents | euro if original else 'Offen' }}</output></div>
-    <label>Abweichender Betrag (€) <span class="optional">(optional)</span>
-      <input name="charge" inputmode="decimal" maxlength="10" value="{{ values.get('charge', values.get('override_cents') | decimal_euros | replace('.', ',')) }}" placeholder="Vorgeschlagenen Betrag übernehmen">
-    </label>
-  </div>
-  <button class="button" type="submit">{{ "Änderungen speichern" if original else "Auftrag speichern" }}</button>
+  {% endif %}
+  <button class="button" type="submit">{{ 'Änderungen speichern' if original else 'Auftrag speichern' }}</button>
 </form>
 {% endblock %}

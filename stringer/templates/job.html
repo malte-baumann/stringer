@@ -9,9 +9,13 @@
 </div>
 <section class="panel stack">
   <dl class="job-data">
+    {% if rackets | length == 1 %}
     <div><dt>Saite</dt><dd>{{ job.string_name or 'Offen' }}</dd></div>
-    <div><dt>Besaitungshärte</dt><dd>{{ job.tension or 'Offen' }}</dd></div>
-    <div><dt>Betrag</dt><dd>{{ job.charge_cents | euro }}</dd></div>
+    <div><dt>Besaitungshärte</dt><dd>{{ job.racket_tension or 'Offen' }}</dd></div>
+    {% else %}
+    <div><dt>Besaitet</dt><dd>{{ job.rackets_ready }}/{{ job.racket_count }}</dd></div>
+    {% endif %}
+    <div><dt>{{ 'Gesamtbetrag' if job.racket_count > 1 else 'Betrag' }}</dt><dd>{{ job.charge_cents | euro }}</dd></div>
     <div><dt>Zahlungsstatus</dt><dd>{{ job | payment_status }}</dd></div>
     <div><dt>Angenommen</dt><dd><time datetime="{{ job.received_at }}">{{ job.received_at | local_time }}</time></dd></div>
     {% if job.ready_at %}<div><dt>Besaitet</dt><dd><time datetime="{{ job.ready_at }}">{{ job.ready_at | local_time }}</time></dd></div>{% endif %}
@@ -20,12 +24,14 @@
   {% if job.status != 'returned' %}
   {% set pickup_blocked = job.status == 'ready' and job.paid_at is none %}
   <div class="actions">
+    {% if job.status == 'ready' or job.racket_count == 1 %}
     <form method="post" action="{{ url_for('jobs.mark_ready' if job.status == 'received' else 'jobs.mark_returned', number=job.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="button" type="submit"{% if pickup_blocked %} disabled aria-describedby="payment-required"{% endif %}>
         {{ 'Als abholbereit markieren' if job.status == 'received' else 'Als abgeholt markieren' }}
       </button>
     </form>
+    {% endif %}
     {% if job.paid_at is none %}
     <form method="post" action="{{ url_for('jobs.mark_paid', number=job.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -35,7 +41,7 @@
     <a class="button secondary" href="{{ url_for('jobs.new', number=job.id) }}">Auftrag bearbeiten</a>
   </div>
   {% if pickup_blocked %}<p id="payment-required" class="muted">Erfasse zuerst die Zahlung.</p>{% endif %}
-  {% elif job.charge_cents is none %}
+  {% elif job.charge_cents is none and job.racket_count == 1 %}
   <form method="post" class="stack" action="{{ url_for('jobs.record_missing_charge', number=job.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Berechneter Betrag (€)<input name="charge" inputmode="decimal" maxlength="10" required></label>
@@ -43,6 +49,35 @@
   </form>
   {% endif %}
 </section>
+{% if job.racket_count > 1 %}
+<section class="panel stack" aria-labelledby="rackets-title">
+  <h2 id="rackets-title">Schläger</h2>
+  <ul class="purchase-list report-list">
+    {% for racket in rackets %}
+    <li>
+      <div>
+        <strong>Schläger {{ racket.position }}</strong>
+        <p>{{ racket.string_name or 'Saite offen' }} · {{ (racket.tension | tension_in_kg) or 'Besaitungshärte offen' }}</p>
+        <p>{{ racket.charge_cents | euro }}</p>
+        {% if job.status == 'received' and not racket.ready_at %}
+        <form method="post" action="{{ url_for('jobs.mark_ready', number=job.id, position=racket.position) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="button secondary" type="submit">Schläger {{ racket.position }} als besaitet markieren</button>
+        </form>
+        {% elif job.status == 'returned' and racket.charge_cents is none %}
+        <form method="post" class="stack" action="{{ url_for('jobs.record_missing_charge', number=job.id, position=racket.position) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label>Betrag für Schläger {{ racket.position }} (€)<input name="charge" inputmode="decimal" maxlength="10" required></label>
+          <button class="button secondary" type="submit">Betrag nachtragen</button>
+        </form>
+        {% endif %}
+      </div>
+      <span class="badge{{ ' ready' if racket.ready_at else '' }}">{{ 'Besaitet' if racket.ready_at else 'Zu besaiten' }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% if job.status != 'returned' %}
 <section class="panel share stack">
   <div>

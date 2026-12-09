@@ -1,0 +1,32 @@
+{% macro racket_fields(values, index, prices, original=none, multiple=false) -%}
+{% set suffix = '_' ~ index if index > 1 else '' %}
+<fieldset class="racket-fields" data-price-fields
+  data-original-string="{{ original.string_id or '' if original else '' }}"
+  data-original-child="{{ original.child if original else '' }}"
+  data-original-price="{{ original.suggested_cents | decimal_euros if original else '' }}">
+  {% if not original or multiple %}<legend>Schläger <span data-racket-number>{{ index }}</span></legend>{% endif %}
+  <div class="stack">
+    <div class="field-grid">
+      <label>Saite <span class="optional">(optional)</span>
+        <select name="string_id{{ suffix }}">
+          <option value="">Später auswählen</option>
+          {% for price in prices %}
+          <option value="{{ price.id }}" data-price="{{ price.adult_cents | decimal_euros }}" {% if values.get('string_id') | int == price.id %}selected{% endif %}>{{ price.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Besaitungshärte <span class="optional">(optional)</span><input name="tension{{ suffix }}" value="{{ values.get('tension', '') }}" maxlength="40" placeholder="z. B. 11 kg"></label>
+    </div>
+    <div class="field-grid checks">
+      <label class="check"><input type="checkbox" name="child{{ suffix }}" value="1" {% if values.get('child') %}checked{% endif %}>Kinderpreis</label>
+    </div>
+    <input type="hidden" name="shown_price{{ suffix }}" value="">
+    <div class="field-grid price-preview">
+      <div><p class="muted">Vorgeschlagener Betrag</p><output data-suggested-charge aria-live="polite">{{ original.suggested_cents | euro if original else 'Offen' }}</output></div>
+      <label>Abweichender Betrag (€) <span class="optional">(optional)</span>
+        <input name="charge{{ suffix }}" inputmode="decimal" maxlength="10" value="{{ values.get('charge', values.get('override_cents') | decimal_euros | replace('.', ',')) }}" placeholder="Vorgeschlagenen Betrag übernehmen">
+      </label>
+    </div>
+  </div>
+</fieldset>
+{%- endmacro %}

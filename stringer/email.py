@@ -60,17 +60,28 @@ def deliver(number: int, *, eligible: str = "queued") -> str | None:
         """, (claimed_at, number, eligible, number)).fetchone()
         if subscription is None:
             return None
-        token = connection.execute("SELECT owner_token FROM jobs WHERE id = ?", (number,)).fetchone()[0]
+        token, racket_count = connection.execute("""
+            SELECT owner_token, (SELECT COUNT(*) FROM job_rackets WHERE job_id = jobs.id)
+            FROM jobs WHERE id = ?
+        """, (number,)).fetchone()
 
     config = current_app.config
     hostname = urlsplit(config["PUBLIC_ORIGIN"]).hostname
     message = EmailMessage()
     message["From"] = config["MAIL_FROM"]
     message["To"] = subscription["email"]
-    message["Subject"] = "Dein Schläger ist fertig bespannt."
+    multiple = racket_count > 1
+    title = "Deine Schläger sind fertig bespannt." if multiple else "Dein Schläger ist fertig bespannt."
+    pickup = "deine Schläger" if multiple else "den Schläger"
+    pronoun = "sie" if multiple else "ihn"
+    message["Subject"] = title
     message["Date"] = formatdate(localtime=False, usegmt=True)
     message["Message-ID"] = f"<pickup-{token}@{hostname}>"
-    message.set_content(f"Dein Schläger ist fertig bespannt. Im nächsten Training bringe ich den Schläger mit. \n\nDu hast es eilig? Melde dich bei mir, dann kannst du ihn auch bei mir abholen.\n\n{owner_url(token)}\n")
+    message.set_content(
+        f"{title} Im nächsten Training bringe ich {pickup} mit.\n\n"
+        f"Du hast es eilig? Melde dich bei mir, dann kannst du {pronoun} auch bei mir abholen.\n\n"
+        f"{owner_url(token)}\n"
+    )
 
     state = "sent"
     try:

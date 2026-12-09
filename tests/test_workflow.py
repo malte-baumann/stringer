@@ -65,6 +65,86 @@ class StringingWorkflowTest(unittest.TestCase):
         self.assertIn("Besaitungshärte offen", queue)
         self.assertIn("Mia Meyer", self.browser.get("/jobs/new").get_data(as_text=True))
 
+    def test_multiple_rackets_share_one_order_progress_status_link_and_total(self):
+        self.app.config["PAYPAL_USERNAME"] = "ClubStringer"
+        self.sign_in()
+        self.add_job("Sam", "Meyer")
+        self.set_price("Vereinssaite", "21,00")
+        form = self.browser.get("/jobs/new")
+        fields = {
+            "first_name": "Mia", "last_name": "Meyer", "racket_count": "2", "priority": "1",
+            "child": "1", "tension": "10", "string_id_2": "1", "tension_2": "11", "charge_2": "19,50",
+        }
+        invalid = self.submit(self.browser, form, "/jobs/new", {**fields, "charge_2": "-1"})
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("Schläger 2:", invalid.get_data(as_text=True))
+        self.assertIn('name="tension_2" value="11"', invalid.get_data(as_text=True))
+        self.assertNotIn("Auftrag #2", self.browser.get("/").get_data(as_text=True))
+
+        job = self.submit(self.browser, invalid, "/jobs/new", fields)
+        self.assertEqual(job.request.path, "/jobs/2")
+        self.assertIn("34,50 €", job.get_data(as_text=True))
+        repeated = self.submit(self.browser, invalid, "/jobs/new", fields)
+        self.assertEqual(repeated.request.path, "/jobs/2")
+        self.assertEqual(self.browser.get("/jobs/3").status_code, 404)
+        queue = self.browser.get("/").get_data(as_text=True)
+        self.assertLess(queue.index("Auftrag #2"), queue.index("Auftrag #1"))
+        self.assertIn("0/2 besaitet", queue)
+
+        link = self.owner_link(job)
+        owner_page = self.owner.get(link)
+        self.assertIn("Schläger 1", owner_page.get_data(as_text=True))
+        self.assertIn("Schläger 2", owner_page.get_data(as_text=True))
+        self.assertIn("34,50 €", owner_page.get_data(as_text=True))
+        self.assertIn("https://paypal.me/ClubStringer/34.50", owner_page.get_data(as_text=True))
+        self.submit(self.owner, owner_page, link, {"email": "mia@example.com"})
+
+        self.assertEqual(self.submit(self.browser, job, "/jobs/2/ready").status_code, 409)
+        self.submit(self.browser, job, "/jobs/2/rackets/1/ready")
+        self.assertIn("1/2 besaitet", self.browser.get("/").get_data(as_text=True))
+        partial = self.owner.get(link).get_data(as_text=True)
+        self.assertRegex(partial, r"Schläger 1</strong>\s*<span[^>]*>Besaitet")
+        self.assertRegex(partial, r"Schläger 2</strong>\s*<span[^>]*>Zu besaiten")
+        self.assertIn("Angenommen</h1>", partial)
+        self.assertEqual(self.deliveries, [])
+        self.assertIn("1 Schläger", self.browser.get("/history").get_data(as_text=True))
+
+        self.submit(self.browser, job, "/jobs/2/rackets/2/ready")
+        self.submit(self.browser, job, "/jobs/2/rackets/2/ready")
+        self.assertEqual(len(self.deliveries), 1)
+        self.assertEqual(self.deliveries[0]["Subject"], "Deine Schläger sind fertig bespannt.")
+        self.assertIn("Abholbereit</h1>", self.owner.get(link).get_data(as_text=True))
+        self.assertIn("2/2 besaitet", self.browser.get("/").get_data(as_text=True))
+        self.assertIn("2 Schläger", self.browser.get("/history").get_data(as_text=True))
+
+        self.assertEqual(self.submit(self.browser, job, "/jobs/2/return").status_code, 409)
+        self.submit(self.browser, job, "/jobs/2/pay")
+        self.assertIn(">bezahlt<", self.owner.get(link).get_data(as_text=True))
+        self.submit(self.browser, job, "/jobs/2/return")
+        self.assertEqual(self.owner.get(link).status_code, 410)
+        self.assertNotIn("Auftrag #2", self.browser.get("/").get_data(as_text=True))
+        statement = self.browser.get("/purchases").get_data(as_text=True)
+        self.assertIn("34,50 €", statement)
+        self.assertEqual(statement.count("Auftrag #2"), 1)
+
+    def test_multi_racket_order_displays_total_when_all_charges_are_known(self):
+        self.app.config["PAYPAL_USERNAME"] = "ClubStringer"
+        self.sign_in()
+        job = self.add_job(racket_count="2", child="1")
+        link = self.owner_link(job)
+        public = self.owner.get(link).get_data(as_text=True)
+        self.assertIn("Gesamtbetrag</strong> Offen", public)
+        self.assertNotIn("Mit PayPal bezahlen", public)
+
+        edit_url = "/jobs/1/edit"
+        edit = self.browser.get(edit_url)
+        self.assertIn('name="charge_2"', edit.get_data(as_text=True))
+        revised = self.submit(self.browser, edit, edit_url, {
+            "first_name": "Mia", "last_name": "Meyer", "child": "1", "charge_2": "20,00",
+        })
+        self.assertIn("35,00\u00a0€", revised.get_data(as_text=True))
+        self.assertIn("https://paypal.me/ClubStringer/35.00", self.owner.get(link).get_data(as_text=True))
+
     def owner_link(self, response):
         match = re.search(r'data-copy-link="http://localhost(/owner/[^"]+)"', response.get_data(as_text=True))
         self.assertIsNotNone(match)
@@ -145,9 +225,11 @@ class StringingWorkflowTest(unittest.TestCase):
         self.sign_in()
         self.add_job()
         with sqlite3.connect(self.app.config["DATABASE"]) as database:
+            database.execute("DROP TABLE job_rackets")
             database.execute("ALTER TABLE jobs DROP COLUMN paid_at")
             database.execute(
-                "UPDATE jobs SET status = 'returned', ready_at = received_at, returned_at = received_at"
+                "UPDATE jobs SET status = 'returned', ready_at = received_at, returned_at = received_at, "
+                "tension = '11 kg', override_cents = 1950"
             )
 
         self.browser = create_app(dict(self.app.config)).test_client()
@@ -158,6 +240,8 @@ class StringingWorkflowTest(unittest.TestCase):
         job = self.browser.get("/jobs/1").get_data(as_text=True)
         self.assertIn("Zahlung nicht erfasst", job)
         self.assertNotIn("Als bezahlt markieren", job)
+        self.assertIn("11 kg", job)
+        self.assertIn("19,50\u00a0€", self.browser.get("/purchases").get_data(as_text=True))
 
     def test_owner_paypal_link_uses_final_charge_and_stays_visible_until_paid(self):
         import os

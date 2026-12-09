@@ -10,7 +10,7 @@ from flask import Blueprint, Response, abort, current_app, flash, redirect, rend
 from werkzeug.wrappers import Response as WerkzeugResponse
 
 from . import private, read_submission_key
-from .db import JOB_CHARGE, JOB_DETAILS, db, write
+from .db import JOB_DETAILS, RACKET_CHARGE, db, write
 from .email import deliver, owner_url
 from .finances import decimal_euros, parse_cents, string_prices
 from .qr import qr_svg
@@ -19,6 +19,8 @@ from .reporting import reporting_period
 jobs = Blueprint("jobs", __name__)
 STATUS = {"received": "Angenommen", "ready": "Abholbereit", "returned": "Abgeholt"}
 KIDS_PRICE_CENTS = 1500
+MAX_RACKETS = 50
+RACKET_FIELDS = ("string_id", "tension", "child", "charge", "shown_price")
 
 
 @jobs.app_template_filter()
@@ -59,11 +61,17 @@ def queue() -> str:
 @private
 def history() -> str:
     period = reporting_period()
-    completed = db().execute(JOB_DETAILS + """
-        WHERE status IN ('ready', 'returned')
-          AND (:start IS NULL OR COALESCE(ready_at, returned_at) >= :start)
-          AND (:end IS NULL OR COALESCE(ready_at, returned_at) < :end)
-        ORDER BY COALESCE(ready_at, returned_at) DESC, jobs.id DESC
+    completed = db().execute("""
+        SELECT orders.*, in_period.racket_count_in_period, in_period.last_completion
+        FROM (""" + JOB_DETAILS + """) orders
+        JOIN (
+            SELECT job_id, COUNT(*) AS racket_count_in_period, MAX(ready_at) AS last_completion
+            FROM job_rackets
+            WHERE ready_at IS NOT NULL AND (:start IS NULL OR ready_at >= :start)
+              AND (:end IS NULL OR ready_at < :end)
+            GROUP BY job_id
+        ) in_period ON in_period.job_id = orders.id
+        ORDER BY in_period.last_completion DESC, orders.id DESC
     """, period.bounds(timestamps=True)).fetchall()
     counts: dict[tuple[str, str], int] = {}
     names: dict[tuple[str, str], str] = {}
@@ -71,11 +79,12 @@ def history() -> str:
         first, last = job["first_name"], job["last_name"]
         key = (owner_name_key(first), owner_name_key(last))
         names.setdefault(key, f"{first} {last}")
-        counts[key] = counts.get(key, 0) + 1
+        counts[key] = counts.get(key, 0) + job["racket_count_in_period"]
     ordered = sorted(counts, key=lambda key: (-counts[key], key))
     owners = [(names[key], counts[key]) for key in ordered]
     return render_template(
         "history.html", completed=completed, owners=owners, period=period.key, statuses=STATUS,
+        total=sum(counts.values()),
     )
 
 
@@ -90,6 +99,14 @@ def get_job(number: int) -> sqlite3.Row:
     return job
 
 
+def job_rackets(number: int) -> list[sqlite3.Row]:
+    return db().execute(f"""
+        SELECT job_rackets.*, strings.name AS string_name, {RACKET_CHARGE} AS charge_cents
+        FROM job_rackets LEFT JOIN strings ON strings.id = job_rackets.string_id
+        WHERE job_rackets.job_id = ? ORDER BY position
+    """, (number,)).fetchall()
+
+
 @jobs.route("/jobs/new", methods=["GET", "POST"])
 @jobs.route("/jobs/<int:number>/edit", methods=["GET", "POST"])
 @private
@@ -98,78 +115,113 @@ def new(number: int | None = None) -> Any:
     if original is not None and original["status"] == "returned":
         abort(409, description="Dieser Schläger wurde bereits abgeholt.")
     error = None
+    values = request.form if request.method == "POST" else dict(original or {})
+    originals = job_rackets(number) if number is not None else []
+    rackets = [dict(racket) for racket in originals] or [{}]
     if request.method == "POST":
+        rackets = [racket_fields(index) for index in range(1, len(rackets) + 1)]
         try:
-            number = save_job(number)
+            if number is None:
+                count = request.form.get("racket_count", "1")
+                if not re.fullmatch(r"[1-9][0-9]?", count) or int(count) > MAX_RACKETS:
+                    raise ValueError(f"Erfasse zwischen 1 und {MAX_RACKETS} Schläger pro Annahme.")
+                rackets = [racket_fields(index) for index in range(1, int(count) + 1)]
+            saved = save_job(number, rackets)
         except ValueError as invalid:
             error = str(invalid)
         else:
-            return redirect(url_for(".detail", number=number), code=303)
+            return redirect(url_for(".detail", number=saved), code=303)
     owners = db().execute("""
         SELECT DISTINCT first_name, last_name FROM jobs ORDER BY last_name COLLATE NOCASE, first_name
     """).fetchall()
     return render_template(
         "job_form.html", owners=owners, prices=string_prices(),
-        values=request.form if request.method == "POST" else dict(original or {}),
-        original=original, error=error, kids_price=KIDS_PRICE_CENTS,
+        values=values, rackets=rackets, originals=originals, original=original, error=error,
+        kids_price=KIDS_PRICE_CENTS, max_rackets=MAX_RACKETS,
     ), 400 if error else 200
 
 
-def save_job(number: int | None) -> int:
-    first = request.form.get("first_name", "").strip()
-    last = request.form.get("last_name", "").strip()
-    tension = request.form.get("tension", "").strip()
-    priority = request.form.get("priority") == "1"
-    child = request.form.get("child") == "1"
-    selection = request.form.get("string_id", "").strip()
-    charge = request.form.get("charge", "").strip()
-    shown_price = request.form.get("shown_price", "")
-    if not all(0 < len(name) <= 80 for name in (first, last)):
-        raise ValueError("Gib den Vor- und Nachnamen der Person ein.")
+def racket_fields(index: int) -> dict[str, str]:
+    suffix = f"_{index}" if index > 1 else ""
+    return {field: request.form.get(field + suffix, "") for field in RACKET_FIELDS}
+
+
+def racket_details(
+    connection: sqlite3.Connection, values: dict[str, str], original: sqlite3.Row | None,
+) -> tuple[str, bool, int | None, int | None, int | None]:
+    tension = values["tension"].strip()
+    child = values["child"] == "1"
+    selection = values["string_id"].strip()
+    charge = values["charge"].strip()
+    shown_price = values["shown_price"]
     if len(tension) > 40:
         raise ValueError("Die Besaitungshärte darf höchstens 40 Zeichen lang sein.")
     if selection and not re.fullmatch(r"[0-9]{1,18}", selection):
         raise ValueError("Wähle eine Saite aus der Preisliste.")
     string_id = int(selection) if selection else None
     override = parse_cents(charge) if charge else None
-    submission = read_submission_key() if number is None else None
+    selected = connection.execute(
+        "SELECT adult_cents FROM strings WHERE id = ?", (string_id,)
+    ).fetchone() if string_id is not None else None
+    if string_id is not None and selected is None:
+        raise ValueError("Wähle eine Saite aus der Preisliste.")
+    if original is not None and original["string_id"] == string_id and original["child"] == child:
+        suggested = original["suggested_cents"]
+    elif child:
+        suggested = KIDS_PRICE_CENTS
+    else:
+        suggested = selected["adult_cents"] if selected else None
+    if override is None and shown_price and shown_price != (decimal_euros(suggested) or "open"):
+        raise ValueError("Der vorgeschlagene Betrag hat sich geändert. Prüfe ihn und speichere erneut.")
+    return tension, child, string_id, suggested, override
+
+
+def save_job(number: int | None, rackets: list[dict[str, str]]) -> int:
+    first = request.form.get("first_name", "").strip()
+    last = request.form.get("last_name", "").strip()
+    priority = request.form.get("priority") == "1"
+    if not all(0 < len(name) <= 80 for name in (first, last)):
+        raise ValueError("Gib den Vor- und Nachnamen der Person ein.")
     with write() as connection:
-        if submission is not None:
+        originals: list[sqlite3.Row | None]
+        if number is None:
+            submission = read_submission_key()
             existing = connection.execute(
                 "SELECT id FROM jobs WHERE submission_key = ?", (submission,)
             ).fetchone()
             if existing is not None:
                 return int(existing["id"])
-        original = get_job(number) if number is not None else None
-        if original is not None and original["status"] == "returned":
-            abort(409, description="Dieser Schläger wurde bereits abgeholt.")
-        selected = connection.execute(
-            "SELECT adult_cents FROM strings WHERE id = ?", (string_id,)
-        ).fetchone() if string_id is not None else None
-        if string_id is not None and selected is None:
-            raise ValueError("Wähle eine Saite aus der Preisliste.")
-        if original is not None and original["string_id"] == string_id and original["child"] == child:
-            suggested = original["suggested_cents"]
-        elif child:
-            suggested = KIDS_PRICE_CENTS
+            cursor = connection.execute("""
+                INSERT INTO jobs (first_name, last_name, priority, submission_key, owner_token, received_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (first, last, priority, submission, secrets.token_urlsafe(24), utc_now()))
+            assert cursor.lastrowid is not None
+            number = cursor.lastrowid
+            originals = [None] * len(rackets)
         else:
-            suggested = selected["adult_cents"] if selected else None
-        if override is None and shown_price and shown_price != (decimal_euros(suggested) or "open"):
-            raise ValueError("Der vorgeschlagene Betrag hat sich geändert. Prüfe ihn und speichere erneut.")
-        details = (first, last, tension, priority, child, string_id, suggested, override)
-        if number is not None:
+            if get_job(number)["status"] == "returned":
+                abort(409, description="Dieser Auftrag wurde bereits abgeholt.")
+            originals = list(job_rackets(number))
+            connection.execute(
+                "UPDATE jobs SET first_name = ?, last_name = ?, priority = ? WHERE id = ?",
+                (first, last, priority, number),
+            )
+
+        for position, (racket, original) in enumerate(zip(rackets, originals, strict=True), 1):
+            try:
+                details = racket_details(connection, racket, original)
+            except ValueError as invalid:
+                if len(rackets) == 1:
+                    raise
+                raise ValueError(f"Schläger {position}: {invalid}") from invalid
             connection.execute("""
-                UPDATE jobs SET first_name = ?, last_name = ?, tension = ?, priority = ?,
-                    child = ?, string_id = ?, suggested_cents = ?, override_cents = ? WHERE id = ?
-            """, (*details, number))
-            return number
-        cursor = connection.execute("""
-            INSERT INTO jobs (first_name, last_name, tension, priority, child, string_id,
-                suggested_cents, override_cents, submission_key, owner_token, received_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (*details, submission, secrets.token_urlsafe(24), utc_now()))
-        assert cursor.lastrowid is not None
-        return cursor.lastrowid
+                INSERT INTO job_rackets (job_id, position, tension, child, string_id, suggested_cents, override_cents)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (job_id, position) DO UPDATE SET
+                    tension = excluded.tension, child = excluded.child, string_id = excluded.string_id,
+                    suggested_cents = excluded.suggested_cents, override_cents = excluded.override_cents
+            """, (number, position, *details))
+    return number
 
 
 @jobs.get("/jobs/<int:number>")
@@ -178,15 +230,16 @@ def detail(number: int) -> str:
     job = get_job(number)
     notification = db().execute("SELECT state FROM pickup_notifications WHERE job_id = ?", (number,)).fetchone()
     return render_template(
-        "job.html", job=job, status=STATUS[job["status"]],
+        "job.html", job=job, status=STATUS[job["status"]], rackets=job_rackets(number),
         owner_url=owner_url(job["owner_token"]),
         notification=notification["state"] if notification else None,
     )
 
 
 @jobs.post("/jobs/<int:number>/charge")
+@jobs.post("/jobs/<int:number>/rackets/<int:position>/charge")
 @private
-def record_missing_charge(number: int) -> WerkzeugResponse:
+def record_missing_charge(number: int, position: int = 1) -> WerkzeugResponse:
     get_job(number)
     try:
         charge = parse_cents(request.form.get("charge", ""))
@@ -195,10 +248,11 @@ def record_missing_charge(number: int) -> WerkzeugResponse:
     else:
         with write() as connection:
             changed = connection.execute("""
-                UPDATE jobs SET override_cents = ?
-                WHERE id = ? AND status = 'returned'
+                UPDATE job_rackets SET override_cents = ?
+                WHERE job_id = ? AND position = ?
                   AND suggested_cents IS NULL AND override_cents IS NULL
-            """, (charge, number)).rowcount
+                  AND EXISTS (SELECT 1 FROM jobs WHERE id = job_id AND status = 'returned')
+            """, (charge, number, position)).rowcount
         if not changed:
             abort(409, description="Ein Betrag kann nur bei abgeholten Schlägern ohne erfassten Betrag nachgetragen werden.")
         flash("Betrag gespeichert.")
@@ -215,22 +269,35 @@ def qr(number: int) -> Response:
 
 
 @jobs.post("/jobs/<int:number>/ready")
+@jobs.post("/jobs/<int:number>/rackets/<int:position>/ready")
 @private
-def mark_ready(number: int) -> WerkzeugResponse:
-    get_job(number)
+def mark_ready(number: int, position: int | None = None) -> WerkzeugResponse:
     with write() as connection:
-        changed = connection.execute("""
-            UPDATE jobs SET status = 'ready', ready_at = ?
-            WHERE id = ? AND status = 'received'
-        """, (utc_now(), number)).rowcount
-        if changed:
+        job = get_job(number)
+        if position is None:
+            if job["racket_count"] > 1:
+                abort(409, description="Wähle den Schläger aus, der fertig ist.")
+            position = 1
+        if not 1 <= position <= job["racket_count"]:
+            abort(404)
+        if job["status"] == "received":
+            now = utc_now()
             connection.execute("""
-                UPDATE pickup_notifications SET state = 'queued'
-                WHERE job_id = ? AND state = 'subscribed'
-            """, (number,))
+                UPDATE job_rackets SET ready_at = ?
+                WHERE job_id = ? AND position = ? AND ready_at IS NULL
+            """, (now, number, position))
+            changed = connection.execute("""
+                UPDATE jobs SET status = 'ready', ready_at = ? WHERE id = ?
+                  AND NOT EXISTS (SELECT 1 FROM job_rackets WHERE job_id = jobs.id AND ready_at IS NULL)
+            """, (now, number)).rowcount
+            if changed:
+                connection.execute("""
+                    UPDATE pickup_notifications SET state = 'queued'
+                    WHERE job_id = ? AND state = 'subscribed'
+                """, (number,))
     sent = deliver(number)
     if sent in {"failed", "uncertain"}:
-        flash("Der Schläger ist abholbereit. Der Versand der Abholbenachrichtigung konnte nicht bestätigt werden.")
+        flash("Der Auftrag ist abholbereit. Der Versand der Abholbenachrichtigung konnte nicht bestätigt werden.")
     return redirect(url_for(".detail", number=number), code=303)
 
 
@@ -266,9 +333,9 @@ def mark_returned(number: int) -> WerkzeugResponse:
 
 @jobs.route("/owner/<token>", methods=["GET", "POST"])
 def owner(token: str) -> Any:
-    job = db().execute(f"""
-        SELECT id, first_name, status, paid_at, {JOB_CHARGE} AS charge_cents
-        FROM jobs WHERE owner_token = ?
+    job = db().execute("""
+        SELECT id, first_name, status, paid_at, charge_cents, racket_count
+        FROM (""" + JOB_DETAILS + """) WHERE owner_token = ?
     """, (token,)).fetchone()
     if job is None or job["status"] == "returned":
         return render_template("owner.html", public_page=True), 410 if job else 404
@@ -299,4 +366,6 @@ def owner(token: str) -> Any:
         can_subscribe=job["status"] == "received" and subscription is None,
         subscribed=job["status"] == "received" and subscription is not None,
         public_page=True, error=error, unpaid=unpaid, paypal_url=paypal_url,
+        rackets=job_rackets(job["id"]) if job["racket_count"] > 1 else (),
+        amount=amount,
     ), 400 if error else 200

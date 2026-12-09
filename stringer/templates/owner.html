@@ -8,6 +8,15 @@
     <p class="owner-name">{{ first_name }}</p>
     <h1>{{ status }}</h1>
   </div>
+  {% if rackets %}
+  <ul class="purchase-list report-list" aria-label="Schläger im Auftrag">
+    {% for racket in rackets %}
+    <li><strong>Schläger {{ racket.position }}</strong>
+      <span class="badge{{ ' ready' if racket.ready_at else '' }}">{{ 'Besaitet' if racket.ready_at else 'Zu besaiten' }}</span></li>
+    {% endfor %}
+  </ul>
+  <p><strong>Gesamtbetrag</strong> {{ amount | euro }}</p>
+  {% endif %}
   {% if unpaid %}
   <div class="stack">
     <h2>Zahlung</h2>
@@ -31,7 +40,7 @@
     <button class="button" type="submit">Mich benachrichtigen</button>
   </form>
   {% elif subscribed %}
-  <p class="notice" role="status">Du erhältst eine E-Mail, sobald dein Schläger abholbereit ist.</p>
+  <p class="notice" role="status">{{ 'Du erhältst eine E-Mail, sobald alle Schläger abholbereit sind.' if rackets else 'Du erhältst eine E-Mail, sobald dein Schläger abholbereit ist.' }}</p>
   {% endif %}
   {% else %}
   <h1>Link nicht verfügbar</h1>

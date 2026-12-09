@@ -143,6 +143,10 @@ textarea { resize: vertical; }
 .suggestions button + button { border-top: 1px solid var(--line); }
 .price-preview { align-items: center; padding: 13px; border-radius: 10px; background: var(--wash); }
 .price-preview output { font-weight: 780; font-size: 1.2rem; }
+.racket-fields { min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
+.racket-fields legend { padding: 0 5px; font-weight: 700; }
+.racket-remove { color: var(--green); }
+.racket-remove:hover { color: var(--green-hover); background: var(--wash); }
 .price-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; align-items: end; gap: 10px; }
 .price-row .wide { grid-column: 1 / -1; }
 

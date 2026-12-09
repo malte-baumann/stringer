@@ -46,25 +46,74 @@ if (copyLink instanceof HTMLButtonElement && copyResult instanceof HTMLOutputEle
   });
 }
 
+/**
+ * @param {HTMLFieldSetElement} racket
+ * @param {number} kidsPrice
+ */
+function setupPricePreview(racket, kidsPrice) {
+  const string = racket.querySelector("select[name^=string_id]");
+  const child = racket.querySelector("input[name^=child]");
+  const suggestion = racket.querySelector("[data-suggested-charge]");
+  const shownPrice = racket.querySelector("input[name^=shown_price]");
+  if (!(string instanceof HTMLSelectElement) || !(child instanceof HTMLInputElement) ||
+      !(suggestion instanceof HTMLOutputElement) || !(shownPrice instanceof HTMLInputElement)) return;
+
+  const euros = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
+  const updateSuggestion = () => {
+    const original = string.value === racket.dataset.originalString &&
+      Number(child.checked).toString() === racket.dataset.originalChild;
+    const price = original ? racket.dataset.originalPrice :
+      child.checked ? (kidsPrice / 100).toFixed(2) : string.selectedOptions[0]?.dataset.price;
+    suggestion.value = price ? euros.format(Number(price)) : "Offen";
+    shownPrice.value = price || "open";
+  };
+  racket.addEventListener("change", updateSuggestion);
+  updateSuggestion();
+}
+
 const priceForm = document.querySelector("[data-price-form]");
 if (priceForm instanceof HTMLFormElement) {
-  const string = priceForm.querySelector("select[name=string_id]");
-  const child = priceForm.querySelector("input[name=child]");
-  const suggestion = priceForm.querySelector("[data-suggested-charge]");
-  const shownPrice = priceForm.querySelector("input[name=shown_price]");
-  if (string instanceof HTMLSelectElement && child instanceof HTMLInputElement &&
-      suggestion instanceof HTMLOutputElement && shownPrice instanceof HTMLInputElement) {
-    const euros = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
-    const updateSuggestion = () => {
-      const original = string.value === priceForm.dataset.originalString &&
-        Number(child.checked).toString() === priceForm.dataset.originalChild;
-      const price = original ? priceForm.dataset.originalPrice :
-        child.checked ? (Number(priceForm.dataset.kidsPrice) / 100).toFixed(2) :
-        string.selectedOptions[0]?.dataset.price;
-      suggestion.value = price ? euros.format(Number(price)) : "Offen";
-      shownPrice.value = price || "open";
+  const kidsPrice = Number(priceForm.dataset.kidsPrice);
+  for (const racket of priceForm.querySelectorAll("[data-price-fields]")) {
+    if (racket instanceof HTMLFieldSetElement) setupPricePreview(racket, kidsPrice);
+  }
+
+  const rackets = priceForm.querySelector("[data-rackets]");
+  const template = priceForm.querySelector("[data-new-racket]");
+  const count = priceForm.querySelector("input[name=racket_count]");
+  const add = priceForm.querySelector("[data-add-racket]");
+  const remove = priceForm.querySelector("[data-remove-racket]");
+  if (rackets instanceof HTMLElement && template instanceof HTMLTemplateElement &&
+      count instanceof HTMLInputElement && add instanceof HTMLButtonElement &&
+      remove instanceof HTMLButtonElement) {
+    const max = Number(count.dataset.maxRackets);
+    const updateControls = () => {
+      const total = rackets.childElementCount;
+      count.value = String(total);
+      add.disabled = total >= max;
+      remove.hidden = total < 2;
     };
-    priceForm.addEventListener("change", updateSuggestion);
-    updateSuggestion();
+
+    add.hidden = false;
+    add.addEventListener("click", () => {
+      const position = rackets.childElementCount + 1;
+      const racket = template.content.firstElementChild?.cloneNode(true);
+      if (position > max || !(racket instanceof HTMLFieldSetElement)) return;
+      const number = racket.querySelector("[data-racket-number]");
+      if (number) number.textContent = String(position);
+      for (const field of racket.querySelectorAll("[name]")) {
+        field.setAttribute("name", field.getAttribute("name") + "_" + position);
+      }
+      rackets.append(racket);
+      setupPricePreview(racket, kidsPrice);
+      updateControls();
+      racket.querySelector("select")?.focus();
+    });
+    remove.addEventListener("click", () => {
+      if (rackets.childElementCount > 1) rackets.lastElementChild?.remove();
+      updateControls();
+      add.focus();
+    });
+    updateControls();
   }
 }

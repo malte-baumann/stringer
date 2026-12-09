@@ -9,7 +9,7 @@
 </div>
 <div class="two-column">
   <section class="panel queue-section" aria-labelledby="completed-title">
-    <h2 id="completed-title">Besaitete Schläger <span class="count">{{ completed | length }}</span></h2>
+    <h2 id="completed-title">Besaitete Schläger <span class="count">{{ total }}</span></h2>
     {{ job_list(completed, 'In diesem Zeitraum wurden keine Schläger besaitet.', statuses) }}
   </section>
   <section class="panel stack owner-report" aria-labelledby="owners-title">
@@ -21,7 +21,7 @@
       {% endfor %}
     </ul>
     {% else %}
-    <p class="empty">Hier siehst du die Anzahl der besaiteten Schläger pro Person, sobald du den ersten Auftrag als abholbereit markierst.</p>
+    <p class="empty">Hier siehst du die Anzahl der besaiteten Schläger pro Person.</p>
     {% endif %}
   </section>
 </div>

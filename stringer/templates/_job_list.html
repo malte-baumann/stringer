@@ -5,11 +5,16 @@
     <li>
       <a class="job-row" href="{{ url_for('jobs.detail', number=job.id) }}">
         <span class="tag">Auftrag #{{ job.id }}</span>
-        <span class="job-owner"><strong>{{ job.first_name }} {{ job.last_name }}</strong>
-          <span>{{ job.string_name or 'Saite offen' }} · {{ (job.tension | tension_in_kg) or 'Besaitungshärte offen' }}</span>
+        <span class="job-owner">
+          <strong>{{ job.first_name }} {{ job.last_name }}</strong>
+          {% if job.racket_count > 1 %}
+          <span>{{ job.rackets_ready }}/{{ job.racket_count }} besaitet</span>
+          {% else %}
+          <span>{{ job.string_name or 'Saite offen' }} · {{ (job.racket_tension | tension_in_kg) or 'Besaitungshärte offen' }}</span>
+          {% endif %}
           <span>{{ job | payment_status }}</span>
           {% if statuses %}
-          {% set completed_at = job.ready_at or job.returned_at %}
+          {% set completed_at = job.last_completion %}
           <span>
             {% if completed_at %}<time datetime="{{ completed_at }}">{{ completed_at | local_time }}</time> · {% endif %}
             {{ statuses[job.status] }} · {{ 'Betrag fehlt' if job.charge_cents is none else job.charge_cents | euro }}
