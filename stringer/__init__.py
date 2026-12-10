@@ -1,33 +1,20 @@
-import hmac
 import os
 import re
 import secrets
-from collections.abc import Callable
 from datetime import date, datetime, timezone
-from functools import wraps
 from typing import Any
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from flask import (
-    Flask, Response, abort, redirect, render_template, request, session, url_for,
+    Flask, Response, abort, render_template, request, session,
 )
 from werkzeug.exceptions import BadRequest, Conflict, HTTPException
-from werkzeug.security import check_password_hash
 from werkzeug.wrappers import Response as WerkzeugResponse
 
+from .auth import init_auth
 from .db import close_db, init_db
 from .email import deliver_pickup_email
-
-
-def private(view: Callable[..., Any]) -> Callable[..., Any]:
-    @wraps(view)
-    def protected(*args: Any, **kwargs: Any) -> Any:
-        if not session.get("signed_in"):
-            return redirect(url_for("sign_in"), code=303)
-        return view(*args, **kwargs)
-
-    return protected
 
 
 def create_app(config: dict[str, Any] | None = None) -> Flask:
@@ -38,7 +25,10 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
     app.config.from_mapping(
         DATABASE=os.environ.get("STRINGER_DATABASE", os.path.join(app.instance_path, "stringer.sqlite")),
         SECRET_KEY=os.environ.get("STRINGER_SECRET_KEY"),
-        PASSWORD_HASH=os.environ.get("STRINGER_PASSWORD_HASH"),
+        OIDC_ISSUER=os.environ.get("STRINGER_OIDC_ISSUER"),
+        OIDC_CLIENT_ID=os.environ.get("STRINGER_OIDC_CLIENT_ID"),
+        OIDC_CLIENT_SECRET=os.environ.get("STRINGER_OIDC_CLIENT_SECRET"),
+        SESSION_ENCRYPTION_KEY=os.environ.get("STRINGER_SESSION_ENCRYPTION_KEY"),
         PUBLIC_ORIGIN=os.environ.get("STRINGER_PUBLIC_ORIGIN", "http://localhost:5000"),
         PAYPAL_USERNAME=os.environ.get("PAYPAL_USERNAME"),
         SESSION_COOKIE_SECURE=True,
@@ -62,8 +52,6 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
     if paypal_username and not re.fullmatch(r"[a-zA-Z0-9]{1,20}", paypal_username):
         raise RuntimeError("PAYPAL_USERNAME must be the PayPal.Me handle (up to 20 letters or digits).")
     app.config["PAYPAL_USERNAME"] = paypal_username
-    if not app.config["SECRET_KEY"] or not app.config["PASSWORD_HASH"]:
-        raise RuntimeError("Set STRINGER_SECRET_KEY and STRINGER_PASSWORD_HASH.")
     public = urlsplit(app.config["PUBLIC_ORIGIN"])
     if (
         public.scheme not in {"http", "https"} or not public.hostname
@@ -88,19 +76,9 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
     def template_helpers() -> dict[str, Any]:
         return {"csrf_token": csrf_token, "submission_field": submission_field}
 
-    def password_version() -> str:
-        return hmac.new(
-            app.config["SECRET_KEY"].encode(), app.config["PASSWORD_HASH"].encode(), "sha256"
-        ).hexdigest()
-
-    @app.before_request
-    def version_session() -> None:
-        if session.get("signed_in") and session.get("password_version") != password_version():
-            session.clear()
-
     @app.before_request
     def protect_forms() -> None:
-        if request.method == "POST":
+        if request.method == "POST" and request.endpoint:
             expected = session.get("csrf_token")
             submitted = request.form.get("csrf_token", "")
             if not expected or not secrets.compare_digest(expected.encode(), submitted.encode()):
@@ -138,26 +116,7 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
-    @app.route("/sign-in", methods=["GET", "POST"])
-    def sign_in() -> Any:
-        if session.get("signed_in"):
-            return redirect(url_for("jobs.queue"), code=303)
-        if request.method == "POST":
-            password = request.form.get("password", "")
-            if len(password) <= 1024 and check_password_hash(app.config["PASSWORD_HASH"], password):
-                session.clear()
-                session["signed_in"] = True
-                session["password_version"] = password_version()
-                return redirect(url_for("jobs.queue"), code=303)
-            return render_template("sign_in.html", error="Das Passwort ist falsch."), 401
-        return render_template("sign_in.html")
-
-    @app.post("/sign-out")
-    @private
-    def sign_out() -> WerkzeugResponse:
-        session.clear()
-        return redirect(url_for("sign_in"), code=303)
-
+    init_auth(app)
     app.register_blueprint(jobs)
     app.register_blueprint(finance)
     app.add_template_filter(euro)

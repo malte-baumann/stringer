@@ -2,10 +2,10 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
-
-from werkzeug.security import generate_password_hash
+from unittest.mock import patch
 
 from stringer import create_app
+from tests.oidc_provider import AUTH_CONFIG, TestProvider, begin_login
 
 
 class StringingWorkflowTest(unittest.TestCase):
@@ -13,11 +13,13 @@ class StringingWorkflowTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.deliveries = []
+        provider = TestProvider()
+        self.enterContext(patch("requests.sessions.Session.send", side_effect=provider.send))
         self.app = create_app({
+            **AUTH_CONFIG,
             "TESTING": True,
             "DATABASE": Path(directory.name) / "stringer.sqlite",
             "SECRET_KEY": "test-key",
-            "PASSWORD_HASH": generate_password_hash("test-password"),
             "SESSION_COOKIE_SECURE": False,
             "PUBLIC_ORIGIN": "http://localhost",
             "SEND_PICKUP_EMAIL": self.deliveries.append,
@@ -36,10 +38,8 @@ class StringingWorkflowTest(unittest.TestCase):
 
     def sign_in(self):
         self.assertEqual(self.browser.get("/").status_code, 303)
-        return self.submit(
-            self.browser, self.browser.get("/sign-in"), "/sign-in",
-            {"password": "test-password"},
-        )
+        _, callback = begin_login(self.browser)
+        return self.browser.get(callback, follow_redirects=True)
 
     def add_job(self, first="Mia", last="Meyer", **fields):
         return self.submit(

@@ -10,24 +10,42 @@ const { chromium } = require("playwright");
 const start = `
 import os
 from pathlib import Path
-from werkzeug.security import generate_password_hash
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlencode, urlsplit
+from flask import request
 from werkzeug.serving import make_server
 from stringer import create_app
+from tests.oidc_provider import AUTH_CONFIG, ISSUER, TestProvider
 
 work = Path(os.environ["STRINGER_TEST_WORK"])
 app = create_app({
+    **AUTH_CONFIG,
     "DATABASE": work / "stringer.sqlite",
     "SECRET_KEY": "browser-test-key",
-    "PASSWORD_HASH": generate_password_hash("test-password"),
     "PUBLIC_ORIGIN": "http://127.0.0.1",
     "PAYPAL_USERNAME": "ClubStringer",
     "LOCAL_MAIL_DIRECTORY": work / "mail",
     "SMTP_HOST": None,
 })
+
+@app.after_request
+def simulate_google_redirect(response):
+    if request.endpoint == "start_sign_in" and response.status_code == 302:
+        authorization = urlsplit(response.location)
+        assert authorization.geturl().startswith(f"{ISSUER}/auth?")
+        query = parse_qs(authorization.query)
+        assert query["kc_idp_hint"] == ["google"]
+        response.location = query["redirect_uri"][0] + "?" + urlencode({
+            "state": query["state"][0],
+            "code": query["nonce"][0],
+        })
+    return response
+
 server = make_server("127.0.0.1", 0, app)
 app.config["PUBLIC_ORIGIN"] += f":{server.server_port}"
 print(app.config["PUBLIC_ORIGIN"], flush=True)
-server.serve_forever()
+with patch("requests.sessions.Session.send", side_effect=TestProvider().send):
+    server.serve_forever()
 `;
 
 test("phone intake, pricing, QR signup, pickup email and link expiry", { timeout: 40_000 }, async (t) => {
@@ -61,8 +79,7 @@ test("phone intake, pricing, QR signup, pickup email and link expiry", { timeout
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.goto(origin);
-  await page.getByLabel("Passwort").fill("test-password");
-  await page.getByRole("button", { name: "Anmelden" }).click();
+  await page.getByRole("link", { name: "Mit Google anmelden" }).click();
   await page.getByRole("heading", { name: "Besaitungsaufträge" }).waitFor();
 
   await page.getByRole("link", { name: "Preise" }).click();
@@ -204,5 +221,7 @@ test("phone intake, pricing, QR signup, pickup email and link expiry", { timeout
   await page.getByRole("link", { name: "Gesamt anzeigen" }).click();
   await statistics.getByText("2 Schläger", { exact: true }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await page.getByRole("button", { name: "Abmelden" }).click();
+  await page.getByRole("link", { name: "Mit Google anmelden" }).waitFor();
   assert.deepEqual(pageErrors, []);
 });
