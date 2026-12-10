@@ -5,7 +5,8 @@ from typing import Any
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
-from . import private, read_submission_key
+from . import read_submission_key
+from .auth import private
 from .db import JOB_DETAILS, db, write
 from .reporting import reporting_period
 

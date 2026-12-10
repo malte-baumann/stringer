@@ -9,7 +9,8 @@ from flask import Blueprint, Response, abort, current_app, flash, redirect, rend
 
 from werkzeug.wrappers import Response as WerkzeugResponse
 
-from . import private, read_submission_key
+from . import read_submission_key
+from .auth import private
 from .db import JOB_DETAILS, RACKET_CHARGE, db, write
 from .email import deliver, owner_url
 from .finances import decimal_euros, parse_cents, string_prices

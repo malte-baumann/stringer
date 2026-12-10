@@ -20,6 +20,13 @@ JOB_DETAILS = f"""
 """
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS operator_sessions (
+    id TEXT PRIMARY KEY NOT NULL,
+    subject TEXT NOT NULL,
+    refresh_token BLOB NOT NULL,
+    refresh_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS purchases (
     id INTEGER PRIMARY KEY,
     submission_key TEXT NOT NULL UNIQUE,

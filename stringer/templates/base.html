@@ -16,7 +16,7 @@
       {% else %}
       <a class="brand" href="{{ url_for('jobs.queue') }}"><span class="brand-mark" aria-hidden="true"></span>Stringer</a>
       {% endif %}
-      {% if session.get('signed_in') and not public_page %}
+      {% if g.operator_authenticated and not public_page %}
       <nav aria-label="Hauptnavigation">
         <a href="{{ url_for('jobs.queue') }}" {% if request.endpoint == 'jobs.queue' %}aria-current="page"{% endif %}>Aufträge</a>
         <a href="{{ url_for('finance.purchases') }}" {% if request.endpoint in ['finance.purchases', 'finance.edit_purchase'] %}aria-current="page"{% endif %}>Finanzen</a>

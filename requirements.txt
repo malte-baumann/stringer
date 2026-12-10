@@ -1,2 +1,6 @@
 Flask>=3.1,<4
+Authlib>=1.9.11,<2
+cryptography>=44
 gunicorn>=23,<28
+joserfc>=1.6.8,<2
+requests>=2.32,<3
