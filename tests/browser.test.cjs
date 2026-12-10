@@ -113,6 +113,11 @@ test("phone intake, pricing, QR signup, pickup email and link expiry", { timeout
   await owner.getByText("bezahlt", { exact: true }).waitFor();
   assert.equal(await paypal.count(), 0);
   assert.equal(await alternative.count(), 0);
+  await page.getByRole("link", { name: "Finanzen" }).click();
+  const payment = page.getByRole("region", { name: "Einnahmen aus Besaitungen" }).getByRole("listitem");
+  await payment.getByText("15,00\u00a0€", { exact: true }).waitFor();
+  await payment.getByText(/Bezahlt am/).waitFor();
+  await payment.getByRole("link", { name: "Mia PrivateSurname" }).click();
   assert.equal(await markReturned.isEnabled(), true);
   await markReturned.click();
   await page.getByText("Abgeholt", { exact: true }).first().waitFor();

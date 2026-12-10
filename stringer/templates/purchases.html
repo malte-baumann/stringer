@@ -20,22 +20,23 @@
     <section class="panel stack" aria-labelledby="income-title">
       <div>
         <h2 id="income-title">Einnahmen aus Besaitungen</h2>
-        <p class="muted">Die erfassten Beträge zählen am Abholdatum als Einnahmen.</p>
+        <p class="muted">Einnahmen zählen ab dem erfassten Zahlungsdatum. Bei älteren Aufträgen ohne Zahlungsdatum gilt das Abholdatum.</p>
       </div>
-      {% if returned %}
+      {% if income_entries %}
       <ul class="purchase-list report-list">
-        {% for job in returned %}
+        {% for job in income_entries %}
         <li>
           <div>
             <a class="report-link" href="{{ url_for('jobs.detail', number=job.id) }}">{{ job.first_name }} {{ job.last_name }}</a>
-            <p>Auftrag #{{ job.id }}{% if job.returned_at %} · <time datetime="{{ job.returned_at }}">{{ job.returned_at | local_time }}</time>{% endif %}</p>
+            <p>Auftrag #{{ job.id }}{% if job.income_at %} · {{ 'Bezahlt am' if job.paid_at else 'Abgeholt am' }}
+              <time datetime="{{ job.income_at }}">{{ job.income_at | local_time }}</time>{% endif %}</p>
           </div>
           <strong>{{ 'Betrag fehlt' if job.charge_cents is none else job.charge_cents | euro }}</strong>
         </li>
         {% endfor %}
       </ul>
       {% else %}
-      <p class="empty">In diesem Zeitraum wurden keine Schläger abgeholt.</p>
+      <p class="empty">In diesem Zeitraum gibt es keine Einnahmen aus Besaitungen.</p>
       {% endif %}
     </section>
     <section class="panel stack" aria-labelledby="purchases-title">

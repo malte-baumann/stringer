@@ -114,15 +114,20 @@ def purchases() -> Any:
         WHERE (:start IS NULL OR purchased_on >= :start) AND (:end IS NULL OR purchased_on < :end)
         ORDER BY purchased_on DESC, id DESC
     """, period.bounds()).fetchall()
-    returned = db().execute(JOB_DETAILS + """
-        WHERE status = 'returned'
-          AND (:start IS NULL OR returned_at >= :start) AND (:end IS NULL OR returned_at < :end)
-        ORDER BY returned_at DESC, jobs.id DESC
+    income_entries = db().execute("""
+        WITH entries AS (
+            SELECT orders.*, COALESCE(paid_at, returned_at) AS income_at
+            FROM (""" + JOB_DETAILS + """) orders
+            WHERE paid_at IS NOT NULL OR status = 'returned'
+        )
+        SELECT * FROM entries
+        WHERE (:start IS NULL OR income_at >= :start) AND (:end IS NULL OR income_at < :end)
+        ORDER BY income_at DESC, id DESC
     """, period.bounds(timestamps=True)).fetchall()
     spending = sum(purchase["amount_cents"] for purchase in records)
-    income = sum(job["charge_cents"] for job in returned if job["charge_cents"] is not None)
+    income = sum(job["charge_cents"] for job in income_entries if job["charge_cents"] is not None)
     return render_template(
-        "purchases.html", purchases=records, returned=returned, spending=spending,
+        "purchases.html", purchases=records, income_entries=income_entries, spending=spending,
         income=income, balance=income - spending, period=period.key,
         today=period.today.isoformat(), error=error, values=request.form,
     ), 400 if error else 200

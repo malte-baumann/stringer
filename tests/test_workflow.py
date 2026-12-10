@@ -494,7 +494,7 @@ class StringingWorkflowTest(unittest.TestCase):
         self.assertIn("Auftrag #3", month)
         self.assertRegex(month, r"(?i)éva meyer</span>\s*<strong>1 Schläger")
 
-    def test_income_uses_recorded_charges_and_pickup_dates(self):
+    def test_income_is_visible_before_pickup_and_stays_in_the_payment_period(self):
         from datetime import datetime, timezone
 
         now = datetime(2025, 12, 31, 21, tzinfo=timezone.utc)
@@ -507,11 +507,14 @@ class StringingWorkflowTest(unittest.TestCase):
         self.submit(self.browser, first, "/jobs/1/return")
 
         second = self.add_job("Sam", "Meyer", charge="12.25")
-        self.submit(self.browser, second, "/jobs/2/ready")
-        self.submit(self.browser, second, "/jobs/2/pay")
         now = datetime(2025, 12, 31, 23, 30, tzinfo=timezone.utc)
-        self.submit(self.browser, second, "/jobs/2/return")
-        self.submit(self.browser, second, "/jobs/2/return")
+        self.assertNotIn("Sam Meyer", self.browser.get("/purchases?period=month").get_data(as_text=True))
+        self.submit(self.browser, second, "/jobs/2/pay")
+        paid = self.browser.get("/purchases?period=month").get_data(as_text=True)
+        self.assertIn("Sam Meyer", paid)
+        self.assertIn("12,25\u00a0€", paid)
+        self.assertIn("Bezahlt am", paid)
+        self.submit(self.browser, second, "/jobs/2/ready")
         self.set_price("String A", "30.00", 1)
 
         waiting = self.add_job("Waiting", "Owner", child="1")
@@ -545,3 +548,12 @@ class StringingWorkflowTest(unittest.TestCase):
         self.assertEqual(self.submit(
             self.browser, detail, "/jobs/4/charge", {"charge": "9.50"}
         ).status_code, 409)
+
+        now = datetime(2026, 2, 1, 10, tzinfo=timezone.utc)
+        self.submit(self.browser, second, "/jobs/2/return")
+        self.submit(self.browser, second, "/jobs/2/return")
+        february = self.browser.get("/purchases?period=month").get_data(as_text=True)
+        self.assertNotIn("Sam Meyer", february)
+        year = self.browser.get("/purchases?period=year").get_data(as_text=True)
+        self.assertEqual(year.count("Auftrag #2"), 1)
+        self.assertIn('datetime="2025-12-31T23:30:00+00:00"', year)
