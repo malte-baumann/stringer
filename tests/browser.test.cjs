@@ -162,6 +162,7 @@ test("phone intake, pricing, QR signup, pickup email and link expiry", { timeout
   const yearSelect = page.getByLabel("Jahr", { exact: true });
   const filterToggle = page.getByText(/^Zeitraum filtern/);
   assert.equal(await yearSelect.isVisible(), false);
+  assert.equal(await page.locator("details").evaluate((element) => getComputedStyle(element).borderTopWidth), "0px");
   await filterToggle.click();
   assert.equal(await yearSelect.inputValue(), "");
   const years = await yearSelect.getByRole("option").allTextContents();
@@ -194,6 +195,13 @@ test("phone intake, pricing, QR signup, pickup email and link expiry", { timeout
   await page.getByRole("heading", { name: "Besaitungsverlauf" }).waitFor();
   const statistics = page.getByRole("region", { name: "Schläger pro Person" });
   await statistics.getByText("Mia PrivateSurname", { exact: true }).waitFor();
+  await statistics.getByText("2 Schläger", { exact: true }).waitFor();
+  assert.equal(await yearSelect.isVisible(), false);
+  await filterToggle.click();
+  await yearSelect.selectOption(String(Number(year) - 1));
+  await page.getByRole("button", { name: "Filtern" }).click();
+  await page.getByText("In diesem Zeitraum wurden keine Schläger besaitet.").waitFor();
+  await page.getByRole("link", { name: "Gesamt anzeigen" }).click();
   await statistics.getByText("2 Schläger", { exact: true }).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   assert.deepEqual(pageErrors, []);

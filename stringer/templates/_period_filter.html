@@ -1,0 +1,38 @@
+{% macro period_filter(endpoint, period) -%}
+{% set selected_year = period.start.year if period.start else none %}
+{% set selected_month = period.start.month if period.start and period.key == 'month' else none %}
+{% set selectable_years = range(period.today.year, period.today.year - 6, -1) %}
+{% set months = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'] %}
+<details class="period-filter"{% if period.start %} open{% endif %}>
+  <summary>Zeitraum filtern <span class="muted">· {% if selected_month %}{{ months[selected_month - 1] }} {% endif %}{{ selected_year or 'Alle Jahre' }}</span></summary>
+  <form class="period-filter-form" method="get" action="{{ url_for(endpoint) }}" aria-label="Abrechnungszeitraum">
+    <div class="field-grid">
+      <div>
+        <label for="filter-year">Jahr</label>
+        <select id="filter-year" name="year">
+          <option value="">Alle Jahre</option>
+          {% if selected_year and selected_year not in selectable_years %}
+          <option value="{{ selected_year }}" selected disabled>{{ selected_year }}</option>
+          {% endif %}
+          {% for year in selectable_years %}
+          <option value="{{ year }}"{% if selected_year == year %} selected{% endif %}>{{ year }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="filter-month">Monat</label>
+        <select id="filter-month" name="month">
+          <option value="">Alle Monate</option>
+          {% for name in months %}
+          <option value="{{ loop.index }}"{% if selected_month == loop.index %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="button secondary" type="submit">Filtern</button>
+      {% if period.start %}<a class="quiet-link" href="{{ url_for(endpoint) }}">Gesamt anzeigen</a>{% endif %}
+    </div>
+  </form>
+</details>
+{%- endmacro %}

@@ -1,12 +1,12 @@
 {% extends 'base.html' %}
 {% from '_job_list.html' import job_list %}
-{% from '_period_tabs.html' import period_tabs %}
+{% from '_period_filter.html' import period_filter %}
 {% block title %}Verlauf · Stringer{% endblock %}
 {% block content %}
 <div class="page-heading report-heading">
   <h1>Besaitungsverlauf</h1>
-  {{ period_tabs('jobs.history', period, 'Besaitungszeitraum') }}
 </div>
+{{ period_filter('jobs.history', period) }}
 <div class="two-column">
   <section class="panel queue-section" aria-labelledby="completed-title">
     <h2 id="completed-title">Besaitete Schläger <span class="count">{{ total }}</span></h2>

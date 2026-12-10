@@ -504,6 +504,10 @@ class StringingWorkflowTest(unittest.TestCase):
         self.assertIn("Auftrag #2", month)
         self.assertIn("Auftrag #3", month)
         self.assertRegex(month, r"(?i)éva meyer</span>\s*<strong>1 Schläger")
+        previous_month = self.browser.get("/history?year=2026&month=11").get_data(as_text=True)
+        self.assertIn("Auftrag #1", previous_month)
+        self.assertNotIn("Auftrag #2", previous_month)
+        self.assertIn("November 2026", previous_month)
 
     def test_income_is_visible_before_pickup_and_stays_in_the_payment_period(self):
         from datetime import datetime, timezone

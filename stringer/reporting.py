@@ -46,11 +46,11 @@ class ReportingPeriod:
         return {"year": self.start.year}
 
 
-def reporting_period(*, selectable: bool = False) -> ReportingPeriod:
+def reporting_period() -> ReportingPeriod:
     key = request.args.get("period", "all")
     zone = ZoneInfo(current_app.config["TIMEZONE"])
     today = current_app.config["NOW"]().astimezone(zone).date()
-    if selectable and ("year" in request.args or "month" in request.args):
+    if "year" in request.args or "month" in request.args:
         year = request.args.get("year", "")
         month = request.args.get("month", "")
         if year and (not re.fullmatch(r"[0-9]{1,4}", year) or int(year) == 0):

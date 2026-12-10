@@ -83,7 +83,7 @@ def history() -> str:
     ordered = sorted(counts, key=lambda key: (-counts[key], key))
     owners = [(names[key], counts[key]) for key in ordered]
     return render_template(
-        "history.html", completed=completed, owners=owners, period=period.key, statuses=STATUS,
+        "history.html", completed=completed, owners=owners, period=period, statuses=STATUS,
         total=sum(counts.values()),
     )
 
