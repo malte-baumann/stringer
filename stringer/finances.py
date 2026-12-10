@@ -82,7 +82,8 @@ def prices(number: int | None = None) -> Any:
 @finance.route("/purchases", methods=["GET", "POST"])
 @private
 def purchases() -> Any:
-    period = reporting_period()
+    period = reporting_period(selectable=True)
+    filters = period.query
     error = None
     if request.method == "POST":
         try:
@@ -108,7 +109,7 @@ def purchases() -> Any:
                 error = str(invalid)
             else:
                 flash("Kauf gespeichert.")
-                return redirect(url_for(".purchases", period=period.key if period.key != "all" else None), code=303)
+                return redirect(url_for(".purchases", **filters), code=303)
     records = db().execute("""
         SELECT * FROM purchases
         WHERE (:start IS NULL OR purchased_on >= :start) AND (:end IS NULL OR purchased_on < :end)
@@ -128,7 +129,10 @@ def purchases() -> Any:
     income = sum(job["charge_cents"] for job in income_entries if job["charge_cents"] is not None)
     return render_template(
         "purchases.html", purchases=records, income_entries=income_entries, spending=spending,
-        income=income, balance=income - spending, period=period.key,
+        income=income, balance=income - spending, filters=filters,
+        selectable_years=range(period.today.year, period.today.year - 6, -1),
+        selected_year=period.start.year if period.start else None,
+        selected_month=period.start.month if period.start and period.key == "month" else None,
         today=period.today.isoformat(), error=error, values=request.form,
     ), 400 if error else 200
 
@@ -136,11 +140,11 @@ def purchases() -> Any:
 @finance.route("/purchases/<int:number>/edit", methods=["GET", "POST"])
 @private
 def edit_purchase(number: int) -> Any:
-    period = reporting_period()
+    period = reporting_period(selectable=True)
     purchase = db().execute("SELECT * FROM purchases WHERE id = ?", (number,)).fetchone()
     if purchase is None:
         abort(404)
-    return_url = url_for(".purchases", period=period.key if period.key != "all" else None)
+    return_url = url_for(".purchases", **period.query)
     amount = decimal_euros(purchase["amount_cents"]).replace(".", ",")
     note = purchase["note"]
     error = None

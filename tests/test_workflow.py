@@ -346,6 +346,15 @@ class StringingWorkflowTest(unittest.TestCase):
         self.assertIn("December purchase", month)
         self.assertIn(">01.12.2026</time>", month)
         self.assertNotIn("Last month", month)
+        previous_year = self.browser.get("/purchases?year=2025").get_data(as_text=True)
+        self.assertIn("80,00\u00a0€", previous_year)
+        self.assertIn("Last year", previous_year)
+        self.assertNotIn("Earlier this year", previous_year)
+        november = self.browser.get("/purchases?year=2026&month=11").get_data(as_text=True)
+        self.assertIn("12,55\u00a0€", november)
+        self.assertIn("Last month", november)
+        self.assertNotIn("December purchase", november)
+        self.assertEqual(self.browser.get("/purchases?year=2026&month=13").status_code, 400)
 
     def test_price_form_can_add_after_invalid_edit_without_overwriting_a_string(self):
         self.sign_in()
@@ -374,13 +383,15 @@ class StringingWorkflowTest(unittest.TestCase):
 
         self.app.config["NOW"] = lambda: datetime(2026, 12, 8, tzinfo=timezone.utc)
         self.sign_in()
-        report = self.browser.get("/purchases?period=month")
-        self.submit(self.browser, report, "/purchases?period=month", {
+        overview_url = "/purchases?year=2026&month=12"
+        report = self.browser.get(overview_url)
+        created = self.submit(self.browser, report, overview_url, {
             "date": "2026-12-01", "amount": "18,50", "note": "Alte Notiz",
-        })
+        }, follow=False)
+        self.assertEqual(created.location, overview_url)
 
-        edit_url = "/purchases/1/edit?period=month"
-        self.assertIn(edit_url, self.browser.get("/purchases?period=month").get_data(as_text=True))
+        edit_url = "/purchases/1/edit?year=2026&month=12"
+        self.assertIn(edit_url.replace("&", "&amp;"), self.browser.get(overview_url).get_data(as_text=True))
         edit = self.browser.get(edit_url)
         self.assertIn('value="18,50"', edit.get_data(as_text=True))
         self.assertIn("Alte Notiz", edit.get_data(as_text=True))
@@ -393,7 +404,7 @@ class StringingWorkflowTest(unittest.TestCase):
         saved = self.submit(self.browser, edit, edit_url, {
             "date": "2025-01-01", "amount": "22,75", "note": "Neue Notiz",
         }, follow=False)
-        self.assertEqual(saved.location, "/purchases?period=month")
+        self.assertEqual(saved.location, overview_url)
         updated = self.browser.get(saved.location).get_data(as_text=True)
         self.assertIn("22,75\u00a0€", updated)
         self.assertIn("-22,75\u00a0€", updated)
@@ -554,6 +565,14 @@ class StringingWorkflowTest(unittest.TestCase):
         self.submit(self.browser, second, "/jobs/2/return")
         february = self.browser.get("/purchases?period=month").get_data(as_text=True)
         self.assertNotIn("Sam Meyer", february)
+        december = self.browser.get("/purchases?year=2025&month=12").get_data(as_text=True)
+        self.assertIn("17,55\u00a0€", december)
+        self.assertNotIn("Sam Meyer", december)
+        self.assertNotIn("Unpriced Owner", december)
+        self.assertNotIn("16,00\u00a0€", december)
+        january = self.browser.get("/purchases?year=2026&month=1").get_data(as_text=True)
+        self.assertIn("17,25\u00a0€", january)
+        self.assertIn("Sam Meyer", january)
         year = self.browser.get("/purchases?period=year").get_data(as_text=True)
         self.assertEqual(year.count("Auftrag #2"), 1)
         self.assertIn('datetime="2025-12-31T23:30:00+00:00"', year)

@@ -196,6 +196,9 @@ textarea { resize: vertical; }
 .share output { overflow-wrap: anywhere; }
 .share h2 { margin-bottom: 4px; }
 .report-heading { flex-wrap: wrap; }
+.finance-filters > summary { cursor: pointer; font-weight: 700; padding-block: 8px; }
+.finance-filter-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; margin-top: 12px; }
+.finance-filter-form .field-grid { flex: 1 1 240px; max-width: 380px; }
 .report-totals { display: flex; flex-wrap: wrap; gap: 16px 30px; margin-bottom: 16px; }
 .report-totals > div { flex: 1 1 140px; min-width: 0; }
 .report-amount { font-size: clamp(1.45rem, 5vw, 2.25rem); letter-spacing: -.045em; font-weight: 760; overflow-wrap: anywhere; }

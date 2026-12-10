@@ -1,15 +1,46 @@
 {% extends 'base.html' %}
-{% from '_period_tabs.html' import period_tabs %}
 {% from '_purchase_fields.html' import purchase_fields %}
 {% block title %}Finanzen · Stringer{% endblock %}
 {% block content %}
 <div class="page-heading report-heading">
   <h1>Einnahmen und Ausgaben</h1>
   <div class="actions">
-    {{ period_tabs('finance.purchases', period, 'Abrechnungszeitraum') }}
     <a class="button secondary" href="#add-purchase">Kauf erfassen</a>
   </div>
 </div>
+{% set months = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'] %}
+<details class="panel finance-filters"{% if filters %} open{% endif %}>
+  <summary>Zeitraum filtern <span class="muted">· {% if selected_month %}{{ months[selected_month - 1] }} {% endif %}{{ selected_year or 'Alle Jahre' }}</span></summary>
+  <form class="finance-filter-form" method="get" action="{{ url_for('finance.purchases') }}" aria-label="Abrechnungszeitraum">
+    <div class="field-grid">
+      <div>
+        <label for="finance-year">Jahr</label>
+        <select id="finance-year" name="year">
+          <option value="">Alle Jahre</option>
+          {% if selected_year and selected_year not in selectable_years %}
+          <option value="{{ selected_year }}" selected disabled>{{ selected_year }}</option>
+          {% endif %}
+          {% for year in selectable_years %}
+          <option value="{{ year }}"{% if selected_year == year %} selected{% endif %}>{{ year }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="finance-month">Monat</label>
+        <select id="finance-month" name="month">
+          <option value="">Alle Monate</option>
+          {% for name in months %}
+          <option value="{{ loop.index }}"{% if selected_month == loop.index %} selected{% endif %}>{{ name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="button secondary" type="submit">Filtern</button>
+      {% if filters %}<a class="quiet-link" href="{{ url_for('finance.purchases') }}">Gesamt anzeigen</a>{% endif %}
+    </div>
+  </form>
+</details>
 <dl class="panel report-totals">
   <div><dt>Einnahmen aus Besaitungen</dt><dd class="report-amount">{{ income | euro }}</dd></div>
   <div><dt>Gesamtausgaben</dt><dd class="report-amount spend-total">{{ spending | euro }}</dd></div>
@@ -48,7 +79,7 @@
           <div>
             <time datetime="{{ purchase.purchased_on }}">{{ purchase.purchased_on | local_date }}</time>
             {% if purchase.note %}<p>{{ purchase.note }}</p>{% endif %}
-            <p><a class="quiet-link" href="{{ url_for('finance.edit_purchase', number=purchase.id, period=period if period != 'all' else none) }}">Bearbeiten</a></p>
+            <p><a class="quiet-link" href="{{ url_for('finance.edit_purchase', number=purchase.id, **filters) }}">Bearbeiten</a></p>
           </div>
           <strong>{{ purchase.amount_cents | euro }}</strong>
         </li>

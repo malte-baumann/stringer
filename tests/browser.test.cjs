@@ -158,7 +158,20 @@ test("phone intake, pricing, QR signup, pickup email and link expiry", { timeout
   await page.getByRole("link", { name: "Finanzen" }).click();
   await page.getByLabel("Gezahlter Betrag").fill("24,90");
   await page.getByRole("button", { name: "Kauf speichern" }).click();
-  await page.getByRole("link", { name: "Dieser Monat" }).click();
+  const [year, month] = (await page.getByLabel("Datum", { exact: true }).inputValue()).split("-");
+  const yearSelect = page.getByLabel("Jahr", { exact: true });
+  const filterToggle = page.getByText(/^Zeitraum filtern/);
+  assert.equal(await yearSelect.isVisible(), false);
+  await filterToggle.click();
+  assert.equal(await yearSelect.inputValue(), "");
+  const years = await yearSelect.getByRole("option").allTextContents();
+  assert.deepEqual(years, ["Alle Jahre", ...Array.from({ length: 6 }, (_, index) => String(Number(year) - index))]);
+  await yearSelect.selectOption(year);
+  await page.getByLabel("Monat", { exact: true }).selectOption(String(Number(month)));
+  await page.getByRole("button", { name: "Filtern" }).click();
+  await filterToggle.click();
+  assert.equal(await yearSelect.isVisible(), false);
+  assert.match(await filterToggle.textContent(), new RegExp(year));
   assert.equal(await page.locator(".spend-total").textContent(), "24,90\u00a0€");
   await page.getByRole("heading", { name: "Einnahmen und Ausgaben" }).waitFor();
   await page.getByText("-9,90\u00a0€", { exact: true }).waitFor();
@@ -169,9 +182,12 @@ test("phone intake, pricing, QR signup, pickup email and link expiry", { timeout
   await page.getByLabel("Gezahlter Betrag").fill("20,50");
   await page.getByLabel("Notiz").fill("Neue Saitenrolle");
   await page.getByRole("button", { name: "Änderungen speichern" }).click();
-  assert.equal(new URL(page.url()).searchParams.get("period"), "month");
+  assert.equal(new URL(page.url()).searchParams.get("year"), year);
+  assert.equal(new URL(page.url()).searchParams.get("month"), String(Number(month)));
   assert.equal(await page.locator(".spend-total").textContent(), "20,50\u00a0€");
   await page.getByText("Neue Saitenrolle", { exact: true }).waitFor();
+  await page.getByRole("link", { name: "Gesamt anzeigen" }).click();
+  assert.equal(new URL(page.url()).search, "");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 
   await page.getByRole("link", { name: "Verlauf" }).click();
